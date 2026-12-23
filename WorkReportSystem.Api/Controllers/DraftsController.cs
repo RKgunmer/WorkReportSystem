@@ -1,0 +1,37 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using WorkReportSystem.Application.Interfaces;
+using WorkReportSystem.Application.Models;
+using WorkReportSystem.Infrastructure.Authentication;
+
+namespace WorkReportSystem.Api.Controllers;
+
+[Route("api/drafts")]
+[ProducesResponseType(StatusCodes.Status501NotImplemented)]
+public class DraftsController(IDraftService drafts) : ApiControllerBase
+{
+    /// <summary>DRAFT-01（未実装）</summary>
+    [HttpGet]
+    public async Task<ActionResult<PagedResult<DraftModel>>> List([FromQuery] int page = 1, CancellationToken ct = default) =>
+        await drafts.ListAsync(page, ct);
+
+    /// <summary>DRAFT-02（未実装・管理者のみ）</summary>
+    [HttpDelete("cases/{caseId:guid}")]
+    [Authorize(Policy = AuthorizationPolicies.AdminOnly)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> DeleteCase(Guid caseId, CancellationToken ct)
+    {
+        await drafts.DeleteCaseDraftAsync(caseId, ct);
+        return NoContent();
+    }
+
+    /// <summary>DRAFT-03（未実装・管理者のみ）</summary>
+    [HttpDelete("reports/{reportId:guid}")]
+    [Authorize(Policy = AuthorizationPolicies.AdminOnly)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> DeleteReport(Guid reportId, CancellationToken ct)
+    {
+        await drafts.DeleteReportDraftAsync(reportId, ct);
+        return NoContent();
+    }
+}

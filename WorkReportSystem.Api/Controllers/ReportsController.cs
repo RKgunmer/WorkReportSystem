@@ -1,0 +1,63 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using WorkReportSystem.Api.DTOs;
+using WorkReportSystem.Application.Interfaces;
+using WorkReportSystem.Application.Models;
+using WorkReportSystem.Infrastructure.Authentication;
+
+namespace WorkReportSystem.Api.Controllers;
+
+[Route("api/reports/{reportId:guid}")]
+[ProducesResponseType(StatusCodes.Status501NotImplemented)]
+public class ReportsController(IReportService reports, IPdfService pdfs) : ApiControllerBase
+{
+    /// <summary>REPORT-02 子報告書の取得</summary>
+    [HttpGet]
+    [ProducesResponseType<ReportDetailModel>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ReportDetailModel>> Get(Guid reportId, CancellationToken ct) =>
+        await reports.GetAsync(reportId, ct);
+
+    /// <summary>REPORT-03 子報告書の下書き更新</summary>
+    [HttpPatch("draft")]
+    [ProducesResponseType<UpdateReportDraftResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<UpdateReportDraftResponse>> UpdateDraft(Guid reportId, UpdateReportDraftRequest request, CancellationToken ct) =>
+        UpdateReportDraftResponse.From(await reports.UpdateDraftAsync(reportId, request.ToPatch(), request.ExpectedRowVersion, ct));
+
+    /// <summary>REPORT-04 子報告書の本登録（親が下書きなら同時に本登録）</summary>
+    [HttpPost("register")]
+    [ProducesResponseType<RegisterResult>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<RegisterResult>> Register(Guid reportId, RegisterReportRequest request, CancellationToken ct) =>
+        await reports.RegisterAsync(reportId, request.ExpectedRowVersion, request.ExpectedCaseRowVersion, ct);
+
+    /// <summary>REPORT-05（未実装）</summary>
+    [HttpPatch]
+    public async Task<ActionResult<RowVersionResult>> Correct(Guid reportId, UpdateReportRequest request, CancellationToken ct) =>
+        await reports.CorrectAsync(reportId, request.ToInput(), request.ExpectedRowVersion, ct);
+
+    /// <summary>REPORT-06（未実装・管理者のみ）</summary>
+    [HttpPost("void")]
+    [Authorize(Policy = AuthorizationPolicies.AdminOnly)]
+    public async Task<ActionResult<RowVersionResult>> Void(Guid reportId, VoidReportRequest request, CancellationToken ct) =>
+        await reports.VoidAsync(reportId, request.ExpectedRowVersion, request.Reason, ct);
+
+    /// <summary>PDF-01（未実装）</summary>
+    [HttpGet("pdf")]
+    [Produces("application/pdf", "application/problem+json")]
+    public async Task<IActionResult> Pdf(Guid reportId, CancellationToken ct)
+    {
+        var file = await pdfs.GenerateAsync(reportId, ct);
+        return File(file.Content, "application/pdf", file.FileName);
+    }
+}

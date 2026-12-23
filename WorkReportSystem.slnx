@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="WorkReportSystem.Api/WorkReportSystem.Api.csproj" />
+  <Project Path="WorkReportSystem.Application/WorkReportSystem.Application.csproj" />
+  <Project Path="WorkReportSystem.Domain/WorkReportSystem.Domain.csproj" />
+  <Project Path="WorkReportSystem.Infrastructure/WorkReportSystem.Infrastructure.csproj" />
+</Solution>
