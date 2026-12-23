@@ -2,7 +2,7 @@
 
 作業報告書管理システムの ASP.NET Core Web API (.NET 10 / EF Core 10 / SQL Server / Microsoft Entra ID) です。
 認証は、開発・検証用に LocalJwt へ切り替えられます（既定は Entra ID）。
-**業務 API の多くは未実装で、HTTP 501 を返します。** 詳細は [docs/unimplemented.md](docs/unimplemented.md) を参照してください。
+**一部の業務 API は未実装で、HTTP 501 を返します。** 詳細は [docs/unimplemented.md](docs/unimplemented.md) を参照してください。
 
 ## 構成
 
@@ -19,11 +19,12 @@
 
 ### 1. データベース
 
-空のデータベースに `DDLv4.sql` を適用します。アプリはスキーマを変更しません（Migration と `EnsureCreated()` は未使用）。
+空のデータベースに `DDLv4.sql`、続けて追加差分の `DDLv4.1.void-reason.sql`（`Reports.VoidReason` 列）を適用します。アプリはスキーマを変更しません（Migration と `EnsureCreated()` は未使用）。
 `sqlcmd` で適用する場合は `-I`（`QUOTED_IDENTIFIER ON`、フィルター付きインデックスに必要）を付けてください。
 
 ```powershell
 sqlcmd -S ".\SQLEXPRESS" -E -b -I -f 65001 -d <DATABASE> -i .\DDLv4.sql
+sqlcmd -S ".\SQLEXPRESS" -E -b -I -f 65001 -d <DATABASE> -i .\DDLv4.1.void-reason.sql
 ```
 
 リポジトリのルートに、次のシードがあります。`-i` のファイル名を変えて、同じ方法で適用します。採番（ReportSequences）のシードはありません。

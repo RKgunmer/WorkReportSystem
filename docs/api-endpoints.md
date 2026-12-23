@@ -1,23 +1,23 @@
 # API エンドポイント一覧
 
 すべて認証とスコープが必須です。「管理」は `Admin` アプリロールです。
-「本人」の判定（作成者かどうか）は Service で行います（現時点で実装済みなのは CASE-02・04、REPORT-01〜04）。
+「本人」の判定（作成者かどうか）は Service で行います（現時点で実装済みなのは CASE-02・04・05、REPORT-01〜06）。
 
 | ID | メソッド・URL | 権限（仕様） | 骨格で強制する権限 | 状態 |
 |---|---|---|---|---|
 | AUTH-01 | GET `/api/me` | 本人 | 認証 | 実装 |
-| CASE-01 | GET `/api/cases` | 全員 | 認証 | 501 |
+| CASE-01 | GET `/api/cases` | 全員 | 認証 | 実装 |
 | CASE-02 | GET `/api/cases/{caseId}` | Registered 全員 / Draft 本人・管理 | **認証 + Draft は本人・管理** | 実装 |
 | CASE-03 | POST `/api/cases` | 認証済み | 認証 | 実装（201） |
 | CASE-04 | PATCH `/api/cases/{caseId}/draft` | 本人・管理 | **認証 + 本人・管理** | 実装 |
-| CASE-05 | GET `/api/cases/{caseId}/reports` | 全員 | 認証 | 501 |
+| CASE-05 | GET `/api/cases/{caseId}/reports` | 全員 | **認証 + Draft 親は本人・管理** | 実装 |
 | CASE-06 | PATCH `/api/cases/{caseId}` | 本人・管理 | 認証 | 501 |
 | REPORT-01 | POST `/api/cases/{caseId}/reports` | 他者の登録済み親にも追加可 | **認証 + Draft 親は本人・管理** | 実装（201） |
 | REPORT-02 | GET `/api/reports/{reportId}` | Registered 全員 / Draft 本人・管理 | **認証 + Draft は本人・管理** | 実装 |
 | REPORT-03 | PATCH `/api/reports/{reportId}/draft` | 本人・管理 | **認証 + 本人・管理** | 実装 |
 | REPORT-04 | POST `/api/reports/{reportId}/register` | 本人・管理 | **認証 + 本人・管理** | 実装 |
-| REPORT-05 | PATCH `/api/reports/{reportId}` | 本人・管理 | 認証 | 501 |
-| REPORT-06 | POST `/api/reports/{reportId}/void` | 管理のみ | **管理** | 501 |
+| REPORT-05 | PATCH `/api/reports/{reportId}` | 本人・管理 | **認証 + 本人・管理** | 実装 |
+| REPORT-06 | POST `/api/reports/{reportId}/void` | 管理のみ | **管理** | 実装 |
 | DRAFT-01 | GET `/api/drafts` | 本人分 / 管理は全件 | 認証 | 501 |
 | DRAFT-02 | DELETE `/api/drafts/cases/{caseId}` | 管理のみ | **管理** | 501 |
 | DRAFT-03 | DELETE `/api/drafts/reports/{reportId}` | 管理のみ | **管理** | 501 |
@@ -29,3 +29,57 @@
 対象外（未作成）: KNOW-01〜03、KSRC-01〜03、PDF-02
 
 匿名: `/health/live`、`/health/ready`、`/openapi/v1.json` と `/swagger`（Development のみ）
+
+## CASE-01（本登録案件の検索・一覧）
+
+`GET /api/cases?keyword=&from=&to=&status=&workTypeCode=&prefectureCode=&includeVoided=&page=&pageSize=&sort=`
+
+すべて省略できます。空の値は指定なしと同じです。対象は本登録済みで論理削除されていない案件です。
+
+| パラメータ | 内容 |
+|---|---|
+| `keyword` | 部分一致（100 文字以内）。案件番号、顧客名、子報告書の報告書番号・機械名・製造番号のいずれか |
+| `from` / `to` | `yyyy-MM-dd`（JST）。子報告書の**本登録日時**が対象。片方だけでも指定できる。`to` はその日の終わりまで |
+| `status` | 子報告書の状態。`Registered` / `Voided`（`Voided` は `includeVoided=true` が必要） |
+| `workTypeCode` | 子報告書の作業区分（無効化された区分も指定できる） |
+| `prefectureCode` | 案件の都道府県コード |
+| `includeVoided` | 既定 `false`。無効化された子報告書を検索対象に含める（認証済み全員） |
+| `page` / `pageSize` | 既定 1 / 20。`pageSize` は 100 まで |
+| `sort` | `updatedAt_desc`（既定）、`updatedAt_asc`、`caseNo_desc`、`caseNo_asc`、`customerName_desc`、`customerName_asc`（案件の値） |
+
+- `from` / `to` / `status` / `workTypeCode` は、**同じ 1 件の子報告書**がすべて満たす案件を返す。これらを指定しなければ、子が 0 件の案件も返す
+- 応答 200: `items`、`page`、`pageSize`、`totalCount`。`items` は `caseId`、`caseNo`、`customerName`、`prefectureCode`、`reportCount`、`updatedAt`（JST、案件の更新日時）
+- `reportCount` は本登録済みの子の件数。`includeVoided=true` でも `Voided` は数えない
+- 422: 不正な値（型の誤りを含む）、`from` が `to` より後、`pageSize` の範囲外、未知の `sort`、存在しない都道府県・作業区分コード
+
+## CASE-05（案件の本登録済み子報告書一覧）
+
+`GET /api/cases/{caseId}/reports?includeVoided=&page=&pageSize=&sort=`
+
+- 本登録済みの子だけを返す（下書き・削除済みは含めない）。`includeVoided=true` で `Voided` も返す（認証済み全員）
+- `page` / `pageSize` は CASE-01 と同じ。`sort` は `registeredAt_desc`（既定）、`registeredAt_asc`、`reportNo_desc`、`reportNo_asc`
+- 応答 200: `items`、`page`、`pageSize`、`totalCount`。`items` は `reportId`、`reportNo`、`status`、`reportVersion`、`workStartDate`、`workEndDate`、`machineName`、`serialNumber`、`registeredAt`、`updatedAt`（日時は JST）。無効化理由と `privateMemo` は含めない
+- 403 下書きの案件で作成者・管理者以外 / 404 未存在・論理削除 / 422 不正な値
+
+## REPORT-05（本登録済み報告書の訂正）
+
+```json
+{ "expectedRowVersion": "<Base64>", "workDetails": "訂正後の内容", "workTypes": [ { "workTypeCode": "DEV_REPAIR" } ] }
+```
+
+- 部分更新。指定できる項目は REPORT-03 と同じ。省略した項目は変更せず、`null` か空文字はクリアする。`workTypes` は一覧全体を置き換える
+- 訂正後の内容全体が本登録の必須条件を満たさない場合は 422（親の客先情報は対象外）
+- 応答 200: `reportId`、`reportNo`（不変）、`status`、`reportVersion`、`updatedAt`（JST）、`rowVersion`
+- 400 未知・編集禁止の項目 / 403 作成者・管理者以外 / 404 未存在・論理削除 / 409 `invalid-state`（Draft・Voided）、`concurrency-conflict` / 422 入力・業務検証、`expectedRowVersion` の欠損
+- 値が変わらない要求は 200 を返し、`reportVersion`・`rowVersion`・監査ログは変化しない
+
+## REPORT-06（報告書の無効化、管理者のみ）
+
+```json
+{ "expectedRowVersion": "<Base64>", "reason": "無効化の理由" }
+```
+
+- `reason` は必須（空白のみは不可）、500 文字以内
+- `Registered` の報告書を `Voided` にする。`reportNo`・内容・`reportVersion` は変えない。取り消す API はない
+- 応答 200: `reportId`、`reportNo`、`status`、`updatedAt`（JST）、`rowVersion`
+- 400 未知の項目 / 403 管理者以外 / 404 未存在・論理削除 / 409 `invalid-state`（Draft・Voided）、`concurrency-conflict` / 422 理由・`expectedRowVersion` の不備
