@@ -11,7 +11,7 @@ using WorkReportSystem.Domain.Entities;
 namespace WorkReportSystem.Application.Services;
 
 /// <summary>
-/// REPORT-01〜04 以外は骨格実装で、入力形式の検証後に 501 を返す。
+/// REPORT-01〜06 を実装する。
 /// 更新の実装時は 存在(404)→権限(403)→状態(409)→rowversion(409) の順に判定し、
 /// SetExpectedRowVersion の後の SaveChanges で 0 件なら再取得して 404 と 409 を区別する。
 /// </summary>
@@ -279,20 +279,148 @@ public class ReportService(
         DetailsJson = JsonSerializer.Serialize(new { changedFields })
     };
 
-    // TODO REPORT-05: 作成者＋管理者。Registered のみ。Voided の訂正は拒否（復帰・特別訂正の運用は未確定）。
-    //   ReportNo は不変。AuditLogs に記録。
-    public Task<RowVersionResult> CorrectAsync(Guid reportId, ReportInput input, string? expectedRowVersion, CancellationToken ct)
+    // REPORT-05: 存在(404) → 権限(403) → 状態(409) → rowversion(409) → 業務検証(422)。
+    // ロックは REPORT-04 と同じ 親案件 → 子報告書の順。判定はすべてロックを取得した後の値で行う。
+    public async Task<CorrectReportResult> CorrectAsync(Guid reportId, ReportPatch patch, string? expectedRowVersion, CancellationToken ct)
     {
-        ReportDraftValidator.NormalizeAndValidate(input);
-        RowVersionValidator.Parse(expectedRowVersion);
-        throw new FeatureNotImplementedException("REPORT-05");
+        var values = ReportDraftValidator.NormalizeAndValidate(patch.Values);
+        var expected = RowVersionValidator.Parse(expectedRowVersion);
+
+        var caseId = await db.Reports.AsNoTracking()
+            .Where(x => x.ReportId == reportId).Select(x => (Guid?)x.CaseId).SingleOrDefaultAsync(ct)
+            ?? throw new NotFoundException();
+
+        // 例外で抜けた場合はコミットせずに破棄されるため、すべて取り消される。
+        await using var transaction = await db.BeginTransactionAsync(ct);
+        var workCase = await db.LockWorkCaseAsync(caseId, ct);
+        var report = await db.LockReportAsync(reportId, ct);
+
+        if (workCase is null || workCase.IsDeleted || report is null || report.IsDeleted)
+            throw new NotFoundException();
+        if (report.CreatedBy != currentUser.UserId && !currentUser.IsAdmin)
+            throw new ForbiddenException();
+        if (report.Status != RecordStatus.Registered)
+            throw new InvalidStateException("本登録済みの報告書だけを訂正できます。");
+        if (!report.RowVersion.AsSpan().SequenceEqual(expected))
+            throw new ConcurrencyConflictException();
+
+        var currentWorkTypes = await db.ReportWorkTypes.AsNoTracking()
+            .Where(x => x.ReportId == reportId).ToListAsync(ct);
+        var replaceWorkTypes = patch.Specified.Contains(nameof(ReportInput.WorkTypes));
+        var workTypes = currentWorkTypes;
+        if (replaceWorkTypes)
+        {
+            // この報告書に登録済みの区分は、マスタで無効化されていても維持できる（REPORT-03・04 と同じ暫定方針）。
+            var attached = currentWorkTypes.Select(x => x.WorkTypeCode).ToList();
+            workTypes = (await ResolveWorkTypesAsync(values.WorkTypes, ct, attached) ?? [])
+                .Select(x => new ReportWorkType { ReportId = reportId, WorkTypeCode = x.WorkTypeCode!, OtherText = x.OtherText })
+                .ToList();
+        }
+
+        var before = ContentOf(report);
+        Apply(report, values, patch.Specified);
+        // 訂正後の内容全体が、本登録の必須条件を満たすことを確認する。
+        RegistrationValidator.ValidateReport(report, workTypes, otherRule);
+
+        var changed = ChangedFields(before, ContentOf(report));
+        if (replaceWorkTypes && !SameWorkTypes(currentWorkTypes, workTypes))
+            changed.Add("workTypes");
+
+        // 値が何も変わらない場合は、版も監査ログも増やさず現在の状態を返す（暫定）。
+        if (changed.Count > 0)
+        {
+            var now = UtcClock.Now(clock);
+            report.ReportVersion++;
+            report.UpdatedBy = currentUser.UserId;
+            report.UpdatedAt = now;
+            if (changed.Contains("workTypes"))
+                await ReplaceWorkTypesAsync(reportId,
+                    workTypes.Select(x => new WorkTypeInput(x.WorkTypeCode, x.OtherText)).ToList(), ct);
+            db.AuditLogs.Add(new AuditLog
+            {
+                TargetType = AuditCodes.TargetReport,
+                TargetId = reportId,
+                ActorUserId = currentUser.UserId,
+                Action = AuditCodes.ActionUpdate,
+                OccurredAt = now,
+                ReportVersion = report.ReportVersion,
+                DetailsJson = JsonSerializer.Serialize(new { changedFields = changed })
+            });
+
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+        }
+
+        return new CorrectReportResult(
+            report.ReportId, report.ReportNo!, report.Status, report.ReportVersion,
+            Jst.FromUtc(report.UpdatedAt), Convert.ToBase64String(report.RowVersion));
     }
 
-    // TODO REPORT-06: 管理者のみ。Registered → Voided。ReportNo は不変。無効化理由の保存先は未確定。
-    public Task<RowVersionResult> VoidAsync(Guid reportId, string? expectedRowVersion, string? reason, CancellationToken ct)
+    private static ReportInput ContentOf(Report x) => new(
+        x.WorkStartDate, x.WorkEndDate, x.MachineName, x.SerialNumber,
+        x.ManufactureYearMonth, x.ControlBoxType, x.ControlBoxModel, x.WorkConditions,
+        x.RequestDetails, x.WorkDetails, x.Symptom, x.Cause, x.ActionTaken,
+        x.FollowUp, x.PrivateMemo, null);
+
+    /// <summary>値が変わった項目の名前（camelCase）。値そのものは監査ログに残さない。</summary>
+    private static List<string> ChangedFields(ReportInput before, ReportInput after) => typeof(ReportInput).GetProperties()
+        .Where(p => !Equals(p.GetValue(before), p.GetValue(after)))
+        .Select(p => JsonNamingPolicy.CamelCase.ConvertName(p.Name))
+        .ToList();
+
+    private static bool SameWorkTypes(IEnumerable<ReportWorkType> a, IEnumerable<ReportWorkType> b) =>
+        a.Select(x => (x.WorkTypeCode.ToUpperInvariant(), x.OtherText)).ToHashSet()
+            .SetEquals(b.Select(x => (x.WorkTypeCode.ToUpperInvariant(), x.OtherText)));
+
+    // REPORT-06: 管理者のみ(403)。入力(422) → 存在(404) → 状態(409) → rowversion(409)。
+    // ロックは 親案件 → 子報告書 の順。ReportNo と内容は変えないため、ReportVersion も増やさない。
+    public async Task<VoidReportResult> VoidAsync(Guid reportId, string? expectedRowVersion, string? reason, CancellationToken ct)
     {
-        RowVersionValidator.Parse(expectedRowVersion);
-        throw new FeatureNotImplementedException("REPORT-06");
+        // コントローラーの AdminOnly ポリシーに加えて、ここでも確認する。
+        if (!currentUser.IsAdmin) throw new ForbiddenException();
+        var expected = RowVersionValidator.Parse(expectedRowVersion);
+        var voidReason = VoidReasonValidator.Validate(reason);
+
+        var caseId = await db.Reports.AsNoTracking()
+            .Where(x => x.ReportId == reportId).Select(x => (Guid?)x.CaseId).SingleOrDefaultAsync(ct)
+            ?? throw new NotFoundException();
+
+        await using var transaction = await db.BeginTransactionAsync(ct);
+        var workCase = await db.LockWorkCaseAsync(caseId, ct);
+        var report = await db.LockReportAsync(reportId, ct);
+
+        if (workCase is null || workCase.IsDeleted || report is null || report.IsDeleted)
+            throw new NotFoundException();
+        if (report.Status != RecordStatus.Registered)
+            throw new InvalidStateException("本登録済みの報告書だけを無効化できます。");
+        if (!report.RowVersion.AsSpan().SequenceEqual(expected))
+            throw new ConcurrencyConflictException();
+
+        // 無効化の日時と実行者の専用列はないため、UpdatedAt / UpdatedBy と監査ログに記録する。
+        var userId = currentUser.UserId;
+        var now = UtcClock.Now(clock);
+        report.Status = RecordStatus.Voided;
+        report.VoidReason = voidReason;
+        report.UpdatedBy = userId;
+        report.UpdatedAt = now;
+        db.AuditLogs.Add(new AuditLog
+        {
+            TargetType = AuditCodes.TargetReport,
+            TargetId = reportId,
+            ActorUserId = userId,
+            Action = AuditCodes.ActionVoid,
+            OccurredAt = now,
+            ReportVersion = report.ReportVersion,
+            // 理由の本文は監査ログに複製しない（Reports.VoidReason に保存する）。
+            DetailsJson = JsonSerializer.Serialize(new { changedFields = new[] { "status", "voidReason" } })
+        });
+
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+
+        return new VoidReportResult(
+            report.ReportId, report.ReportNo!, report.Status,
+            Jst.FromUtc(report.UpdatedAt), Convert.ToBase64String(report.RowVersion));
     }
 
     private static ReportDetailModel ToDetail(Report x, ReportInput content) => new(

@@ -32,4 +32,6 @@ public class Report
     public bool IsDeleted { get; set; }
     public DateTime? DeletedAt { get; set; }
     public Guid? DeletedBy { get; set; }
+    /// <summary>無効化理由 (REPORT-06)。DDL v4 への追加列。</summary>
+    public string? VoidReason { get; set; }
 }

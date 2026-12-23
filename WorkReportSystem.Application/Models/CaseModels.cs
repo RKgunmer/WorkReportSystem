@@ -13,7 +13,17 @@ public record CaseInput(
     string? FaxNumber,
     string? EmailAddress);
 
-public record CaseSummaryModel(Guid CaseId, string? CaseNo, string? CustomerName, DateTimeOffset UpdatedAt);
+/// <summary>CASE-01 の 1 件。ReportCount は有効な本登録済みの子の件数（Voided は含めない）。</summary>
+public record CaseSummaryModel(
+    Guid CaseId, string? CaseNo, string? CustomerName, string? PrefectureCode, int ReportCount, DateTimeOffset UpdatedAt);
+
+/// <summary>CASE-01 の検索条件。From / To は JST の日付で、子報告書の本登録日時に適用する。</summary>
+public record CaseSearchQuery(
+    string? Keyword, DateOnly? From, DateOnly? To, string? Status, string? WorkTypeCode, string? PrefectureCode,
+    bool IncludeVoided, int Page, int PageSize, string? Sort);
+
+/// <summary>CASE-05 の一覧条件。</summary>
+public record CaseReportsQuery(bool IncludeVoided, int Page, int PageSize, string? Sort);
 
 public record CaseDetailModel(
     Guid CaseId, string? CaseNo, string Status, CaseInput Customer,

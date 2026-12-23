@@ -30,6 +30,7 @@ public class ReportConfiguration : IEntityTypeConfiguration<Report>
         b.Property(x => x.ManufactureYearMonth).HasMaxLength(7).IsUnicode(false).IsFixedLength();
         b.Property(x => x.ControlBoxType).HasMaxLength(30).IsUnicode(false);
         b.Property(x => x.ControlBoxModel).HasMaxLength(100);
+        b.Property(x => x.VoidReason).HasMaxLength(500);   // DDLv4.1.void-reason.sql
         b.Property(x => x.RowVersion).IsRowVersion();
         b.Property(x => x.IsDeleted).HasDefaultValue(false, "DF_Reports_IsDeleted");
 

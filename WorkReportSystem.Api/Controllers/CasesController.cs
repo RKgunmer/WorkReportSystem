@@ -9,10 +9,12 @@ namespace WorkReportSystem.Api.Controllers;
 [ProducesResponseType(StatusCodes.Status501NotImplemented)]
 public class CasesController(ICaseService cases, IReportService reports) : ApiControllerBase
 {
-    /// <summary>CASE-01（未実装）</summary>
+    /// <summary>CASE-01 本登録案件の検索・一覧</summary>
     [HttpGet]
-    public async Task<ActionResult<PagedResult<CaseSummaryModel>>> Search([FromQuery] int page = 1, CancellationToken ct = default) =>
-        await cases.SearchAsync(page, ct);
+    [ProducesResponseType<PagedResult<CaseSummaryModel>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<PagedResult<CaseSummaryModel>>> Search([FromQuery] CaseSearchRequest request, CancellationToken ct) =>
+        await cases.SearchAsync(request.ToQuery(), ct);
 
     /// <summary>CASE-02 親案件の取得</summary>
     [HttpGet("{caseId:guid}")]
@@ -42,10 +44,15 @@ public class CasesController(ICaseService cases, IReportService reports) : ApiCo
     public async Task<ActionResult<UpdateCaseDraftResponse>> UpdateDraft(Guid caseId, UpdateCaseDraftRequest request, CancellationToken ct) =>
         UpdateCaseDraftResponse.From(await cases.UpdateDraftAsync(caseId, request.ToPatch(), request.ExpectedRowVersion, ct));
 
-    /// <summary>CASE-05（未実装）</summary>
+    /// <summary>CASE-05 案件の本登録済み子報告書一覧</summary>
     [HttpGet("{caseId:guid}/reports")]
-    public async Task<ActionResult<IReadOnlyList<ReportSummaryModel>>> Reports(Guid caseId, CancellationToken ct) =>
-        Ok(await cases.GetReportsAsync(caseId, ct));
+    [ProducesResponseType<PagedResult<ReportSummaryModel>>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<PagedResult<ReportSummaryModel>>> Reports(
+        Guid caseId, [FromQuery] CaseReportsRequest request, CancellationToken ct) =>
+        await cases.GetReportsAsync(caseId, request.ToQuery(), ct);
 
     /// <summary>CASE-06（未実装）</summary>
     [HttpPatch("{caseId:guid}")]

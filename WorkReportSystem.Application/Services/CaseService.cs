@@ -9,14 +9,82 @@ using WorkReportSystem.Domain.Entities;
 namespace WorkReportSystem.Application.Services;
 
 /// <summary>
-/// CASE-02〜04 以外は骨格実装で、入力形式の検証後に 501 を返す。
+/// CASE-01〜05 を実装する。CASE-06 は骨格実装で、入力形式の検証後に 501 を返す。
 /// 更新の実装時は 存在(404)→権限(403)→状態(409)→rowversion(409) の順に判定する。
 /// </summary>
 public class CaseService(IAppDbContext db, ICurrentUser currentUser) : ICaseService
 {
-    // TODO CASE-01: Registered かつ IsDeleted = 0 を検索。検索条件・ページングは未確定。
-    public Task<PagedResult<CaseSummaryModel>> SearchAsync(int page, CancellationToken ct) =>
-        throw new FeatureNotImplementedException("CASE-01");
+    // CASE-01: 本登録済みの案件を検索する。参照系のため監査ログは記録しない。
+    public async Task<PagedResult<CaseSummaryModel>> SearchAsync(CaseSearchQuery query, CancellationToken ct)
+    {
+        query = CaseSearchValidator.NormalizeAndValidate(query);
+        await EnsurePrefectureExistsAsync(query.PrefectureCode, ct);
+        await EnsureWorkTypeExistsAsync(query.WorkTypeCode, ct);
+
+        var cases = db.WorkCases.AsNoTracking()
+            .Where(x => !x.IsDeleted && x.Status == RecordStatus.Registered);
+        var visible = VisibleReports(query.IncludeVoided);
+
+        if (query.PrefectureCode is { } prefecture)
+            cases = cases.Where(x => x.PrefectureCode == prefecture);
+
+        if (query.Keyword is { } keyword)
+            cases = cases.Where(c =>
+                c.CaseNo!.Contains(keyword) || c.CustomerName!.Contains(keyword) ||
+                visible.Any(r => r.CaseId == c.CaseId &&
+                    (r.ReportNo!.Contains(keyword) || r.MachineName!.Contains(keyword) || r.SerialNumber!.Contains(keyword))));
+
+        // 子報告書の条件は、同じ 1 件の子がすべて満たす案件に絞る。条件がなければ子が 0 件の案件も残る。
+        if (query.Status is not null || query.From is not null || query.To is not null || query.WorkTypeCode is not null)
+        {
+            var matching = visible;
+            if (query.Status is { } status) matching = matching.Where(r => r.Status == status);
+            if (query.From is { } from && JstDayStartUtc(from) is { } fromUtc)
+                matching = matching.Where(r => r.RegisteredAt >= fromUtc);
+            // 終了日は「翌日 0 時 (JST) より前」の半開区間にする。
+            if (query.To is { } to && to < DateOnly.MaxValue && JstDayStartUtc(to.AddDays(1)) is { } toUtc)
+                matching = matching.Where(r => r.RegisteredAt < toUtc);
+            if (query.WorkTypeCode is { } workType)
+                matching = matching.Where(r =>
+                    db.ReportWorkTypes.Any(w => w.ReportId == r.ReportId && w.WorkTypeCode == workType));
+
+            cases = cases.Where(c => matching.Any(r => r.CaseId == c.CaseId));
+        }
+
+        // 検索は案件と子報告書を 1 つの SQL で読むため、親→子の順にロックする更新とデッドロックすることがある。
+        return await db.ReadWithDeadlockRetryAsync(() => ReadPageAsync(cases, query, ct), ct);
+    }
+
+    private async Task<PagedResult<CaseSummaryModel>> ReadPageAsync(
+        IQueryable<WorkCase> cases, CaseSearchQuery query, CancellationToken ct)
+    {
+        var totalCount = await cases.CountAsync(ct);
+
+        // 末尾の CaseId で順序を一意にし、ページ間の重複と欠落を防ぐ。
+        var ordered = query.Sort switch
+        {
+            "updatedAt_asc" => cases.OrderBy(x => x.UpdatedAt),
+            "caseNo_desc" => cases.OrderByDescending(x => x.CaseNo),
+            "caseNo_asc" => cases.OrderBy(x => x.CaseNo),
+            "customerName_desc" => cases.OrderByDescending(x => x.CustomerName),
+            "customerName_asc" => cases.OrderBy(x => x.CustomerName),
+            _ => cases.OrderByDescending(x => x.UpdatedAt)
+        };
+
+        var rows = await Page(ordered.ThenByDescending(x => x.CaseId), query.Page, query.PageSize)
+            .Select(c => new
+            {
+                c.CaseId, c.CaseNo, c.CustomerName, c.PrefectureCode, c.UpdatedAt,
+                ReportCount = db.Reports.Count(r =>
+                    r.CaseId == c.CaseId && !r.IsDeleted && r.Status == RecordStatus.Registered)
+            })
+            .ToListAsync(ct);
+
+        return new PagedResult<CaseSummaryModel>(
+            rows.Select(x => new CaseSummaryModel(
+                x.CaseId, x.CaseNo, x.CustomerName, x.PrefectureCode, x.ReportCount, Jst.FromUtc(x.UpdatedAt))).ToList(),
+            query.Page, query.PageSize, totalCount);
+    }
 
     // CASE-02: 存在(404) → 権限(403) の順に判定する。論理削除済みは全利用者に 404。
     public async Task<CaseDetailModel> GetAsync(Guid caseId, CancellationToken ct)
@@ -115,9 +183,48 @@ public class CaseService(IAppDbContext db, ICurrentUser currentUser) : ICaseServ
             Convert.ToBase64String(workCase.RowVersion));
     }
 
-    // TODO CASE-05: 本登録の子のみ（Draft / Voided / 削除済みは除外）。
-    public Task<IReadOnlyList<ReportSummaryModel>> GetReportsAsync(Guid caseId, CancellationToken ct) =>
-        throw new FeatureNotImplementedException("CASE-05");
+    // CASE-05: 案件の存在(404) → 権限(403)。子の Draft と削除済みは返さない。Voided は指定時だけ返す。
+    public async Task<PagedResult<ReportSummaryModel>> GetReportsAsync(Guid caseId, CaseReportsQuery query, CancellationToken ct)
+    {
+        query = CaseSearchValidator.NormalizeAndValidate(query);
+
+        var parent = await db.WorkCases.AsNoTracking()
+            .Where(x => x.CaseId == caseId && !x.IsDeleted)
+            .Select(x => new { x.Status, x.CreatedBy })
+            .SingleOrDefaultAsync(ct)
+            ?? throw new NotFoundException();
+        // 親の閲覧ルールは CASE-02 と同じ。
+        if (parent.Status != RecordStatus.Registered &&
+            parent.CreatedBy != currentUser.UserId && !currentUser.IsAdmin)
+            throw new ForbiddenException();
+
+        var reports = VisibleReports(query.IncludeVoided).Where(x => x.CaseId == caseId);
+        var totalCount = await reports.CountAsync(ct);
+
+        var ordered = query.Sort switch
+        {
+            "registeredAt_asc" => reports.OrderBy(x => x.RegisteredAt),
+            "reportNo_desc" => reports.OrderByDescending(x => x.ReportNo),
+            "reportNo_asc" => reports.OrderBy(x => x.ReportNo),
+            _ => reports.OrderByDescending(x => x.RegisteredAt)
+        };
+
+        var rows = await Page(ordered.ThenByDescending(x => x.ReportId), query.Page, query.PageSize)
+            .Select(x => new
+            {
+                x.ReportId, x.ReportNo, x.Status, x.ReportVersion, x.WorkStartDate, x.WorkEndDate,
+                x.MachineName, x.SerialNumber, x.RegisteredAt, x.UpdatedAt
+            })
+            .ToListAsync(ct);
+
+        return new PagedResult<ReportSummaryModel>(
+            rows.Select(x => new ReportSummaryModel(
+                x.ReportId, x.ReportNo, x.Status, x.ReportVersion, x.WorkStartDate, x.WorkEndDate,
+                x.MachineName, x.SerialNumber,
+                x.RegisteredAt is { } registeredAt ? Jst.FromUtc(registeredAt) : null,
+                Jst.FromUtc(x.UpdatedAt))).ToList(),
+            query.Page, query.PageSize, totalCount);
+    }
 
     // TODO CASE-06: 作成者＋管理者。Registered のみ。RegistrationValidator.ValidateCase と監査ログを同一トランザクションで。
     public Task<RowVersionResult> UpdateRegisteredAsync(Guid caseId, CaseInput input, string? expectedRowVersion, CancellationToken ct)
@@ -144,6 +251,40 @@ public class CaseService(IAppDbContext db, ICurrentUser currentUser) : ICaseServ
         throw new ValidationFailedException(new Dictionary<string, string[]>
         {
             ["prefectureCode"] = ["存在しない都道府県コードです。"]
+        });
+    }
+
+    // 一覧に出す子報告書。下書きは含めず、Voided は指定された場合だけ含める。
+    private IQueryable<Report> VisibleReports(bool includeVoided)
+    {
+        var reports = db.Reports.AsNoTracking().Where(x => !x.IsDeleted);
+        return includeVoided
+            ? reports.Where(x => x.Status == RecordStatus.Registered || x.Status == RecordStatus.Voided)
+            : reports.Where(x => x.Status == RecordStatus.Registered);
+    }
+
+    // 指定した JST の日の 0 時を UTC にする。表現できる範囲より前なら下限なし（null）。
+    private static DateTime? JstDayStartUtc(DateOnly date)
+    {
+        var local = date.ToDateTime(TimeOnly.MinValue);
+        return local.Ticks < TimeSpan.FromHours(9).Ticks ? null : local.AddHours(-9);
+    }
+
+    private static IQueryable<T> Page<T>(IQueryable<T> source, int page, int pageSize)
+    {
+        var skip = (long)(page - 1) * pageSize;
+        return source.Skip((int)Math.Min(skip, int.MaxValue)).Take(pageSize);
+    }
+
+    private async Task EnsureWorkTypeExistsAsync(string? workTypeCode, CancellationToken ct)
+    {
+        if (workTypeCode is null) return;
+        // 無効化された区分も、登録済みの報告書を検索できるように受け付ける。
+        if (await db.WorkTypes.AnyAsync(x => x.WorkTypeCode == workTypeCode, ct)) return;
+
+        throw new ValidationFailedException(new Dictionary<string, string[]>
+        {
+            ["workTypeCode"] = ["存在しない作業区分コードです。"]
         });
     }
 

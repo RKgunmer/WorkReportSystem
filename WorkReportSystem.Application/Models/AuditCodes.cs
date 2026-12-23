@@ -7,4 +7,7 @@ public static class AuditCodes
     public const string TargetReport = "Report";
     public const string ActionCreate = "Create";
     public const string ActionRegister = "Register";
+    /// <summary>本登録後の訂正（REPORT-05）。下書き保存は監査対象外。</summary>
+    public const string ActionUpdate = "Update";
+    public const string ActionVoid = "Void";
 }

@@ -72,6 +72,30 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         return rows.Single();
     }
 
+    public async Task<T> ReadWithDeadlockRetryAsync<T>(Func<Task<T>> read, CancellationToken cancellationToken = default)
+    {
+        if (Database.CurrentTransaction is not null)
+            throw new InvalidOperationException("読み取りの再試行はトランザクション外で実行してください。");
+
+        const int maxAttempts = 5;
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return await read();
+            }
+            catch (Exception ex) when (attempt < maxAttempts && IsDeadlock(ex))
+            {
+                // 同じ相手と再び衝突しないように、少しずらして待つ。
+                await Task.Delay(Random.Shared.Next(10, 30) * attempt, cancellationToken);
+            }
+        }
+    }
+
+    // EF Core が SqlException を別の例外で包む場合があるため、内側もたどる。
+    private static bool IsDeadlock(Exception? ex) =>
+        ex is SqlException { Number: 1205 } || (ex?.InnerException is { } inner && IsDeadlock(inner));
+
     private void EnsureInTransaction()
     {
         if (Database.CurrentTransaction is null)

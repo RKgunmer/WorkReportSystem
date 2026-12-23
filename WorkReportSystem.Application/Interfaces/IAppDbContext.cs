@@ -40,6 +40,12 @@ public interface IAppDbContext
     /// <summary>採番キーの行をロックして次の番号を返す。行がなければ 1 で作成する。</summary>
     Task<int> NextSequenceNumberAsync(string sequenceKey, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// 読み取り専用の処理を実行し、デッドロックの犠牲になった場合だけやり直す。
+    /// 更新を含む処理やトランザクション内では使わない。
+    /// </summary>
+    Task<T> ReadWithDeadlockRetryAsync<T>(Func<Task<T>> read, CancellationToken cancellationToken = default);
+
     /// <summary>クライアントが取得時に受け取った rowversion を照合条件にする。</summary>
     void SetExpectedRowVersion<TEntity>(TEntity entity, byte[] expectedRowVersion) where TEntity : class;
 }

@@ -31,11 +31,6 @@ public class CreateReportRequest
         Symptom, Cause, ActionTaken, FollowUp, PrivateMemo, WorkTypes);
 }
 
-public class UpdateReportRequest : CreateReportRequest
-{
-    public string? ExpectedRowVersion { get; init; }
-}
-
 /// <summary>
 /// REPORT-03 の PATCH 入力。JSON に含まれた項目だけを変更し、null か空文字はクリアする。
 /// セッターは項目が含まれる場合にだけ呼ばれる。編集禁止項目は定義しない（未知の項目は 400）。
@@ -96,6 +91,9 @@ public class BlankableDateOnlyConverter : JsonConverter<DateOnly?>
         JsonSerializer.Serialize(writer, value, options);
 }
 
+/// <summary>REPORT-05 の PATCH 入力。部分更新の扱いと編集できる項目は REPORT-03 と同じ。</summary>
+public class CorrectReportRequest : UpdateReportDraftRequest;
+
 /// <summary>REPORT-03 の応答。日時は JST (+09:00)、RowVersion は Base64。</summary>
 public record UpdateReportDraftResponse(Guid ReportId, string Status, DateTimeOffset UpdatedAt, string RowVersion)
 {
@@ -112,7 +110,7 @@ public class RegisterReportRequest
 public class VoidReportRequest
 {
     public string? ExpectedRowVersion { get; init; }
-    /// <summary>無効化理由（API一覧v4では「案」）。</summary>
+    /// <summary>無効化理由。必須、500 文字以内。</summary>
     public string? Reason { get; init; }
 }
 

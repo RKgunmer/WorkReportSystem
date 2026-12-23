@@ -41,15 +41,27 @@ public class ReportsController(IReportService reports, IPdfService pdfs) : ApiCo
     public async Task<ActionResult<RegisterResult>> Register(Guid reportId, RegisterReportRequest request, CancellationToken ct) =>
         await reports.RegisterAsync(reportId, request.ExpectedRowVersion, request.ExpectedCaseRowVersion, ct);
 
-    /// <summary>REPORT-05（未実装）</summary>
+    /// <summary>REPORT-05 本登録済み報告書の訂正</summary>
     [HttpPatch]
-    public async Task<ActionResult<RowVersionResult>> Correct(Guid reportId, UpdateReportRequest request, CancellationToken ct) =>
-        await reports.CorrectAsync(reportId, request.ToInput(), request.ExpectedRowVersion, ct);
+    [ProducesResponseType<CorrectReportResult>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<CorrectReportResult>> Correct(Guid reportId, CorrectReportRequest request, CancellationToken ct) =>
+        await reports.CorrectAsync(reportId, request.ToPatch(), request.ExpectedRowVersion, ct);
 
-    /// <summary>REPORT-06（未実装・管理者のみ）</summary>
+    /// <summary>REPORT-06 本登録済み報告書の無効化（管理者のみ）</summary>
     [HttpPost("void")]
     [Authorize(Policy = AuthorizationPolicies.AdminOnly)]
-    public async Task<ActionResult<RowVersionResult>> Void(Guid reportId, VoidReportRequest request, CancellationToken ct) =>
+    [ProducesResponseType<VoidReportResult>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<VoidReportResult>> Void(Guid reportId, VoidReportRequest request, CancellationToken ct) =>
         await reports.VoidAsync(reportId, request.ExpectedRowVersion, request.Reason, ct);
 
     /// <summary>PDF-01（未実装）</summary>

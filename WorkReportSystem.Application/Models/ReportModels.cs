@@ -28,8 +28,18 @@ public record ReportPatch(ReportInput Values, IReadOnlySet<string> Specified);
 
 public record ReportUpdateResult(Guid ReportId, string Status, DateTimeOffset UpdatedAt, string RowVersion);
 
+/// <summary>REPORT-05 の結果。ReportNo は訂正前と同じ。</summary>
+public record CorrectReportResult(
+    Guid ReportId, string ReportNo, string Status, int ReportVersion, DateTimeOffset UpdatedAt, string RowVersion);
+
+/// <summary>REPORT-06 の結果。ReportNo は無効化前と同じ。</summary>
+public record VoidReportResult(
+    Guid ReportId, string ReportNo, string Status, DateTimeOffset UpdatedAt, string RowVersion);
+
+/// <summary>CASE-05 の 1 件。VoidReason と PrivateMemo は含めない。</summary>
 public record ReportSummaryModel(
-    Guid ReportId, string? ReportNo, string Status, DateOnly? WorkStartDate, DateOnly? WorkEndDate, string? MachineName);
+    Guid ReportId, string? ReportNo, string Status, int ReportVersion, DateOnly? WorkStartDate, DateOnly? WorkEndDate,
+    string? MachineName, string? SerialNumber, DateTimeOffset? RegisteredAt, DateTimeOffset UpdatedAt);
 
 public record ReportDetailModel(
     Guid ReportId, Guid CaseId, string? ReportNo, string Status, int ReportVersion, ReportInput Content,
