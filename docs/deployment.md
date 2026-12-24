@@ -8,6 +8,7 @@
 - [ ] 確定した「その他」コードが本番 DB の `WorkTypeMaster` に有効な状態で登録され、構成の値と一致している
 - [ ] 本番 DB に `seed.worktypes.dev.sql`（`DEV_` コード）を適用していない
 - [ ] 本番 DB に `DDLv4.1.void-reason.sql` を適用した（未適用だと報告書を読み書きする API がすべて失敗する）
+- [ ] QuestPDF の利用条件を確認し、該当するライセンスを `Pdf__License` に指定した（`Community` は年間総収益 100 万 USD 未満などの条件があり、公的機関と上場企業は対象外）
 - [ ] `ASPNETCORE_ENVIRONMENT` が `Production` で、`Auth:Provider` が `EntraId`（または未設定）である
 
 `OtherWorkTypeCodes` が未設定でも API は起動し、「その他」の自由入力必須チェックだけが行われません（起動時の警告のみ）。
@@ -61,6 +62,8 @@ sqlcmd -S "<SERVER>" -E -b -I -f 65001 -d <DATABASE> -i .\DDLv4.1.void-reason.sq
 | `EntraId__TenantId` | テナント ID |
 | `EntraId__ClientId` | API のクライアント ID |
 | `OtherWorkTypeCodes__0` | 確定した「その他」コード（複数ある場合は `__1`、`__2` …） |
+| `Pdf__License` | `Community` / `Professional` / `Enterprise` |
+| `Pdf__FontFamily` | 必要な場合のみ。サーバーにある日本語フォント名（既定 `BIZ UDPゴシック`） |
 
 `LocalJwt__*` は設定しません。Entra ID のアプリ登録は [README](../README.md) を参照してください。
 
@@ -69,6 +72,7 @@ sqlcmd -S "<SERVER>" -E -b -I -f 65001 -d <DATABASE> -i .\DDLv4.1.void-reason.sq
 - [ ] 起動ログに「OtherWorkTypeCodes が未設定」と「認証プロバイダは LocalJwt」の警告が出ていない
 - [ ] 確定コードの作業区分を `otherText` なしで指定して下書きを作成（REPORT-01）すると 422 になる
 - [ ] `/health/ready` が正常を返す
+- [ ] 登録済みの報告書の PDF（PDF-01）を出力でき、日本語が正しく表示・検索できる（フォントがないと 500）
 - [ ] [Entra ID の確認項目](auth-switching.md#チェックリスト)を満たしている
 
 ### 4. リリース前の実環境スモーク
@@ -101,3 +105,54 @@ ALTER DATABASE [<DATABASE>] SET READ_COMMITTED_SNAPSHOT ON;
 - [ ] 検証用の DB で有効にして、全 API の同時実行の確認をやり直した（通常の読み取りが更新のロックを待たなくなり、直前に確定した値を読むようになる。**この設定での動作は未確認**）
 - [ ] 他の接続がない時間帯に実行する（接続が残っていると `ALTER DATABASE` が終わらない）
 - [ ] `tempdb` の容量と負荷に余裕がある（行の旧版を保持する）
+
+## 会社で利用する場合のライセンス確認
+
+調査日は 2026-12-24 です。価格と条件は変わるため、利用を始める前に各公式ページで確認し直してください。
+現在は個人開発で、QuestPDF は Community ライセンスを使っています。**年間総収益が 100 万 USD 以上の会社は Community の対象外です。**
+
+### 利用前のチェック
+
+- [ ] QuestPDF の有料ライセンスを**本番利用の前に**購入し、`Pdf__License` を変更した
+- [ ] SQL Server Express の上限で足りることを確認した
+- [ ] Entra ID のロール割り当て方法に必要なプランを確認した
+- [ ] PDF に使うフォントの利用条件を、動かすサーバーで確認した
+- [ ] 開発ツール（Visual Studio など）のライセンスが会社の条件を満たすことを確認した
+
+### QuestPDF
+
+利用できるライセンスは、開発者個人ではなく、アプリを所有して利益を得る側の条件で決まります。個人で書いたコードを会社で使う場合も同じです。
+公的機関と上場企業は、収益にかかわらず Community の対象外です。
+
+| ライセンス | 対象 | 価格（税別） |
+|---|---|---|
+| Professional | 1 法人 | 1,999 USD / 年 |
+| Enterprise | グループ会社を含む | 4,999 USD / 年 |
+
+- どちらも開発者数は無制限。更新をやめても、期間中に公開されたバージョンは使い続けられる
+- 購入前の社内評価（本番以外）は 60 日まで
+- 対象だった利用者が対象外になった場合は 90 日の移行期間がある。最初から対象外の会社の新規導入には当てにしない
+
+出典: [料金](https://www.questpdf.com/pricing)、NuGet パッケージ同梱の `LICENSE.md`（2026.9.2）
+
+### その他の依存パッケージ
+
+NuGet パッケージ（推移的な依存を含む）で、年間収益などの利用条件が見つかったのは QuestPDF だけです。
+
+| 対象 | ライセンス | 注意 |
+|---|---|---|
+| Microsoft の各パッケージ（下の 2 つ以外）、`Swashbuckle.AspNetCore.SwaggerUI` | MIT（パッケージの表記） | 配布時は著作権表示が必要 |
+| `Microsoft.Data.SqlClient.SNI.runtime` | Microsoft 独自条項 | アプリを社外に配布する場合は配布条件がある |
+| `Microsoft.Identity.Client.NativeInterop` | Microsoft 独自条項 | 収益条件の語句検索では該当なし。**全文は未確認** |
+| QuestPDF 同梱の描画部品と Lato フォント | MIT、BSD、Apache 2.0、OFL など | 配布時は著作権表示が必要 |
+
+依存パッケージを追加・更新した場合は、確認し直してください。
+
+### ライブラリ以外
+
+| 対象 | 確認すること |
+|---|---|
+| SQL Server 2025 Express | 無料。DB は 1 つあたり 50 GB まで、CPU は 1 ソケットか 4 コアまでなどの上限がある（[エディション比較](https://learn.microsoft.com/en-us/sql/sql-server/editions-and-components-of-sql-server-2025)） |
+| Entra ID | `Admin` ロールの利用者個人への割り当ては無料枠でできる。グループへの割り当ては P1 以上が必要（[割り当ての手順](https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/assign-user-or-group-access-portal)） |
+| BIZ UDPゴシック | Windows 付属のフォントで、Windows のライセンス条項に従う。Linux で動かす場合はファイルをコピーせず、OFL で公開されている版を別途入手する |
+| Visual Studio Community（使う場合） | 規模の大きい組織（PC 250 台超または年間収益 100 万 USD 超）の業務開発には原則使えない。**今回は公式の条項を確認していない** |

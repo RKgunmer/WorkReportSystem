@@ -10,7 +10,7 @@
 |---|---|
 | WorkReportSystem.Api | Controller、リクエスト DTO、例外処理、OpenAPI、ヘルスチェック |
 | WorkReportSystem.Application | Service、`IAppDbContext`、応答モデル、検証 |
-| WorkReportSystem.Infrastructure | `AppDbContext`、Fluent API 構成、Entra ID 認証 |
+| WorkReportSystem.Infrastructure | `AppDbContext`、Fluent API 構成、Entra ID 認証、PDF の描画（QuestPDF） |
 | WorkReportSystem.Domain | 12 テーブルのエンティティ |
 
 独自の Repository 層はありません。Service が `IAppDbContext` を直接使います。
@@ -61,6 +61,8 @@ $env:EntraId__ClientId = "<API-CLIENT-ID>"
 |---|---|
 | `Auth:Provider` | `EntraId`（既定）か `LocalJwt` |
 | `OtherWorkTypeCodes` | 「その他」の作業区分コードの配列。選択時は `otherText` が必須。未設定だとこの検証は行われない（起動時に警告） |
+| `Pdf:License` | QuestPDF のライセンス種別（`Community` / `Professional` / `Enterprise`）。未設定だと PDF 出力は失敗する（起動時に警告）。[利用条件](https://www.questpdf.com/pricing)を確認して指定する |
+| `Pdf:FontFamily` | PDF に使う、サーバーの日本語フォント名。既定は `BIZ UDPゴシック`（英語版 OS では `BIZ UDPGothic`） |
 
 ## Entra ID なしで動かす（LocalJwt、開発・検証専用）
 

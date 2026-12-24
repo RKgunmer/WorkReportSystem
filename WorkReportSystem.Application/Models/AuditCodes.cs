@@ -10,4 +10,5 @@ public static class AuditCodes
     /// <summary>本登録後の訂正（REPORT-05）。下書き保存は監査対象外。</summary>
     public const string ActionUpdate = "Update";
     public const string ActionVoid = "Void";
+    public const string ActionPdfExport = "PdfExport";
 }

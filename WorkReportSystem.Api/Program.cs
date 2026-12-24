@@ -7,6 +7,7 @@ using WorkReportSystem.Application;
 using WorkReportSystem.Application.Validators;
 using WorkReportSystem.Infrastructure.Authentication;
 using WorkReportSystem.Infrastructure;
+using WorkReportSystem.Infrastructure.Pdf;
 using WorkReportSystem.Infrastructure.Persistence;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -62,6 +63,9 @@ if (!app.Services.GetRequiredService<OtherWorkTypeRule>().IsConfigured)
     app.Logger.LogWarning("OtherWorkTypeCodes が未設定のため、「その他」の自由入力必須チェックは行われません。");
 if (string.Equals(app.Configuration["Auth:Provider"]?.Trim(), AuthProviders.LocalJwt, StringComparison.OrdinalIgnoreCase))
     app.Logger.LogWarning("認証プロバイダは LocalJwt（開発・検証専用）です。");
+
+if (QuestPdfReportRenderer.ParseLicense(app.Configuration["Pdf:License"]) is null)
+    app.Logger.LogWarning("Pdf:License が未設定のため、PDF 出力（PDF-01）は失敗します。");
 
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 app.UseStatusCodePages();

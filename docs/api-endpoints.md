@@ -21,7 +21,7 @@
 | DRAFT-01 | GET `/api/drafts` | 本人分 / 管理は全件 | 認証 | 501 |
 | DRAFT-02 | DELETE `/api/drafts/cases/{caseId}` | 管理のみ | **管理** | 501 |
 | DRAFT-03 | DELETE `/api/drafts/reports/{reportId}` | 管理のみ | **管理** | 501 |
-| PDF-01 | GET `/api/reports/{reportId}/pdf` | Registered 全員 / Draft 本人・管理 | 認証 | 501 |
+| PDF-01 | GET `/api/reports/{reportId}/pdf` | Registered 全員 / Draft 本人・管理（**Draft は出力不可に変更**） | 認証 | 実装 |
 | LOOKUP-01 | GET `/api/lookups/work-types` | 認証済み | 認証 | 実装 |
 | LOOKUP-02 | GET `/api/lookups/control-box-types` | 認証済み | 認証 | 実装 |
 | AUDIT-01 | GET `/api/admin/audit-logs` | 管理のみ | **管理** | 501 |
@@ -83,3 +83,13 @@
 - `Registered` の報告書を `Voided` にする。`reportNo`・内容・`reportVersion` は変えない。取り消す API はない
 - 応答 200: `reportId`、`reportNo`、`status`、`updatedAt`（JST）、`rowVersion`
 - 400 未知の項目 / 403 管理者以外 / 404 未存在・論理削除 / 409 `invalid-state`（Draft・Voided）、`concurrency-conflict` / 422 理由・`expectedRowVersion` の不備
+
+## PDF-01（報告書の PDF 出力）
+
+`GET /api/reports/{reportId}/pdf`
+
+- `Registered` の報告書だけを出力する（認証済み全員）。親の客先情報は出力時点の最新値
+- 応答 200: `application/pdf`。ファイル名は `R番号_機種名_客先名.pdf`。版（`v1`、`v2` …）と出力日時（JST）を印字する
+- 社内メモ（`privateMemo`）と無効化理由は印字しない
+- 404 未存在・論理削除 / 409 `invalid-state`（Draft・Voided）
+- 出力のたびに監査ログ（`PdfExport`）を記録する

@@ -8,7 +8,6 @@ using WorkReportSystem.Infrastructure.Authentication;
 namespace WorkReportSystem.Api.Controllers;
 
 [Route("api/reports/{reportId:guid}")]
-[ProducesResponseType(StatusCodes.Status501NotImplemented)]
 public class ReportsController(IReportService reports, IPdfService pdfs) : ApiControllerBase
 {
     /// <summary>REPORT-02 子報告書の取得</summary>
@@ -64,12 +63,17 @@ public class ReportsController(IReportService reports, IPdfService pdfs) : ApiCo
     public async Task<ActionResult<VoidReportResult>> Void(Guid reportId, VoidReportRequest request, CancellationToken ct) =>
         await reports.VoidAsync(reportId, request.ExpectedRowVersion, request.Reason, ct);
 
-    /// <summary>PDF-01（未実装）</summary>
+    /// <summary>PDF-01 本登録済み報告書の PDF 出力</summary>
     [HttpGet("pdf")]
     [Produces("application/pdf", "application/problem+json")]
+    [ProducesResponseType<FileContentResult>(StatusCodes.Status200OK, "application/pdf")]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Pdf(Guid reportId, CancellationToken ct)
     {
         var file = await pdfs.GenerateAsync(reportId, ct);
+        // 客先情報を含み、毎回最新の内容から生成するため、途中の経路やブラウザーに残さない。
+        Response.Headers.CacheControl = "no-store";
         return File(file.Content, "application/pdf", file.FileName);
     }
 }
