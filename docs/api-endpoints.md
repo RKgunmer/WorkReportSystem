@@ -1,7 +1,7 @@
 # API エンドポイント一覧
 
 すべて認証とスコープが必須です。「管理」は `Admin` アプリロールです。
-「本人」の判定（作成者かどうか）は Service で行います（現時点で実装済みなのは CASE-02・04・05、REPORT-01〜06）。
+「本人」の判定（作成者かどうか）は Service で行います（現時点で実装済みなのは CASE-02・04・05、REPORT-01〜06、DRAFT-01）。
 
 | ID | メソッド・URL | 権限（仕様） | 骨格で強制する権限 | 状態 |
 |---|---|---|---|---|
@@ -18,7 +18,7 @@
 | REPORT-04 | POST `/api/reports/{reportId}/register` | 本人・管理 | **認証 + 本人・管理** | 実装 |
 | REPORT-05 | PATCH `/api/reports/{reportId}` | 本人・管理 | **認証 + 本人・管理** | 実装 |
 | REPORT-06 | POST `/api/reports/{reportId}/void` | 管理のみ | **管理** | 実装 |
-| DRAFT-01 | GET `/api/drafts` | 本人分 / 管理は全件 | 認証 | 501 |
+| DRAFT-01 | GET `/api/drafts` | 本人分 / 管理は全件 | **認証 + 本人分・管理は全件** | 実装 |
 | DRAFT-02 | DELETE `/api/drafts/cases/{caseId}` | 管理のみ | **管理** | 501 |
 | DRAFT-03 | DELETE `/api/drafts/reports/{reportId}` | 管理のみ | **管理** | 501 |
 | PDF-01 | GET `/api/reports/{reportId}/pdf` | Registered 全員 / Draft 本人・管理（**Draft は出力不可に変更**） | 認証 | 実装 |
@@ -93,3 +93,13 @@
 - 社内メモ（`privateMemo`）と無効化理由は印字しない
 - 404 未存在・論理削除 / 409 `invalid-state`（Draft・Voided）
 - 出力のたびに監査ログ（`PdfExport`）を記録する
+
+## DRAFT-01（下書き一覧）
+
+`GET /api/drafts?page=`
+
+- 案件と報告書の下書きを 1 つの一覧で返す。本人が作成した分のみ、管理者は全件
+- 1 ページ 20 件固定。`page` の既定は 1。更新日時の新しい順
+- 応答 200: `items`、`page`、`pageSize`、`totalCount`。`items` は `kind`（`Case` / `Report`）、`caseId`、`reportId`（案件は `null`）、`customerName`（親の値）、`createdBy`（作成者の利用者 ID）、`createdByName`（作成者の表示名）、`updatedAt`（JST）
+- 論理削除済み（親が削除された報告書を含む）、`Registered`、`Voided` は含めない
+- 422: `page` が 1 未満、または数値でない

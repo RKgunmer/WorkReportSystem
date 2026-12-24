@@ -7,15 +7,17 @@ using WorkReportSystem.Infrastructure.Authentication;
 namespace WorkReportSystem.Api.Controllers;
 
 [Route("api/drafts")]
-[ProducesResponseType(StatusCodes.Status501NotImplemented)]
 public class DraftsController(IDraftService drafts) : ApiControllerBase
 {
-    /// <summary>DRAFT-01（未実装）</summary>
+    /// <summary>DRAFT-01 下書き一覧（20 件ずつ。本人分、管理者は全件）</summary>
     [HttpGet]
+    [ProducesResponseType<PagedResult<DraftModel>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
     public async Task<ActionResult<PagedResult<DraftModel>>> List([FromQuery] int page = 1, CancellationToken ct = default) =>
         await drafts.ListAsync(page, ct);
 
     /// <summary>DRAFT-02（未実装・管理者のみ）</summary>
+    [ProducesResponseType(StatusCodes.Status501NotImplemented)]
     [HttpDelete("cases/{caseId:guid}")]
     [Authorize(Policy = AuthorizationPolicies.AdminOnly)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -26,6 +28,7 @@ public class DraftsController(IDraftService drafts) : ApiControllerBase
     }
 
     /// <summary>DRAFT-03（未実装・管理者のみ）</summary>
+    [ProducesResponseType(StatusCodes.Status501NotImplemented)]
     [HttpDelete("reports/{reportId:guid}")]
     [Authorize(Policy = AuthorizationPolicies.AdminOnly)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
