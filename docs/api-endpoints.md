@@ -20,7 +20,7 @@
 | REPORT-06 | POST `/api/reports/{reportId}/void` | 管理のみ | **管理** | 実装 |
 | DRAFT-01 | GET `/api/drafts` | 本人分 / 管理は全件 | **認証 + 本人分・管理は全件** | 実装 |
 | DRAFT-02 | DELETE `/api/drafts/cases/{caseId}` | 管理のみ | **管理** | 501 |
-| DRAFT-03 | DELETE `/api/drafts/reports/{reportId}` | 管理のみ | **管理** | 501 |
+| DRAFT-03 | DELETE `/api/drafts/reports/{reportId}` | 管理のみ | **管理** | 実装（204） |
 | PDF-01 | GET `/api/reports/{reportId}/pdf` | Registered 全員 / Draft 本人・管理（**Draft は出力不可に変更**） | 認証 | 実装 |
 | LOOKUP-01 | GET `/api/lookups/work-types` | 認証済み | 認証 | 実装 |
 | LOOKUP-02 | GET `/api/lookups/control-box-types` | 認証済み | 認証 | 実装 |
@@ -103,3 +103,12 @@
 - 応答 200: `items`、`page`、`pageSize`、`totalCount`。`items` は `kind`（`Case` / `Report`）、`caseId`、`reportId`（案件は `null`）、`customerName`（親の値）、`createdBy`（作成者の利用者 ID）、`createdByName`（作成者の表示名）、`updatedAt`（JST）
 - 論理削除済み（親が削除された報告書を含む）、`Registered`、`Voided` は含めない
 - 422: `page` が 1 未満、または数値でない
+
+## DRAFT-03（子報告書の下書きの削除、管理者のみ）
+
+`DELETE /api/drafts/reports/{reportId}`（本文なし）
+
+- 最終更新（`updatedAt`）から 180 日が経過した `Draft` の報告書を論理削除する。復元する API はない
+- 応答 204。監査ログ（`Report` / `Delete`）を同じトランザクションで記録する
+- 401 未認証 / 403 管理者以外 / 404 未存在・論理削除済み（親案件の削除を含む） / 409 `invalid-state`（`Registered`、`Voided`、180 日未満）
+- エラー応答（ProblemDetails）には `traceId` が入る

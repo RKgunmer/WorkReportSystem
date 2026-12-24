@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using WorkReportSystem.Application.Exceptions;
 using WorkReportSystem.Application.Interfaces;
@@ -7,9 +8,11 @@ using WorkReportSystem.Domain.Entities;
 
 namespace WorkReportSystem.Application.Services;
 
-public class DraftService(IAppDbContext db, ICurrentUser currentUser) : IDraftService
+public class DraftService(IAppDbContext db, ICurrentUser currentUser, TimeProvider clock) : IDraftService
 {
     public const int PageSize = 20;
+    /// <summary>手動削除できるのは、最終更新からこの日数が経過した下書き。</summary>
+    public const int DeletableAfterDays = 180;
     public const string CaseKind = "Case";
     public const string ReportKind = "Report";
 
@@ -82,9 +85,49 @@ public class DraftService(IAppDbContext db, ICurrentUser currentUser) : IDraftSe
     public Task DeleteCaseDraftAsync(Guid caseId, CancellationToken ct) =>
         throw new FeatureNotImplementedException("DRAFT-02");
 
-    // TODO DRAFT-03: 管理者のみ。Draft、180日経過を再確認し論理削除＋監査。
-    public Task DeleteReportDraftAsync(Guid reportId, CancellationToken ct) =>
-        throw new FeatureNotImplementedException("DRAFT-03");
+    // DRAFT-03: 管理者のみ(403)。存在・論理削除(404) → 状態・経過日数(409)。
+    // ロックは 親案件 → 子報告書 の順。判定はすべてロックを取得した後の値で行う。
+    public async Task DeleteReportDraftAsync(Guid reportId, CancellationToken ct)
+    {
+        // コントローラーの AdminOnly ポリシーに加えて、ここでも確認する。
+        if (!currentUser.IsAdmin) throw new ForbiddenException();
+
+        var caseId = await db.Reports.AsNoTracking()
+            .Where(x => x.ReportId == reportId).Select(x => (Guid?)x.CaseId).SingleOrDefaultAsync(ct)
+            ?? throw new NotFoundException();
+
+        await using var transaction = await db.BeginTransactionAsync(ct);
+        var workCase = await db.LockWorkCaseAsync(caseId, ct);
+        var report = await db.LockReportAsync(reportId, ct);
+
+        if (workCase is null || workCase.IsDeleted || report is null || report.IsDeleted)
+            throw new NotFoundException();
+        if (report.Status != RecordStatus.Draft)
+            throw new InvalidStateException("下書き状態の報告書だけを削除できます。");
+
+        var now = UtcClock.Now(clock);
+        if (report.UpdatedAt > now.AddDays(-DeletableAfterDays))
+            throw new InvalidStateException($"最終更新から{DeletableAfterDays}日が経過していない下書きは削除できません。");
+
+        // 削除の日時と実行者は専用列に記録し、最終更新の日時と利用者は残す。
+        var userId = currentUser.UserId;
+        report.IsDeleted = true;
+        report.DeletedAt = now;
+        report.DeletedBy = userId;
+        db.AuditLogs.Add(new AuditLog
+        {
+            TargetType = AuditCodes.TargetReport,
+            TargetId = reportId,
+            ActorUserId = userId,
+            Action = AuditCodes.ActionDelete,
+            OccurredAt = now,
+            // 本文は記録せず、変更した項目名だけを残す。
+            DetailsJson = JsonSerializer.Serialize(new { changedFields = new[] { "isDeleted", "deletedAt", "deletedBy" } })
+        });
+
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+    }
 
     private sealed class DraftRow
     {

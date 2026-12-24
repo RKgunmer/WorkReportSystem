@@ -17,11 +17,11 @@ public class ExceptionHandlingMiddleware(RequestDelegate next, ILogger<Exception
         catch (Exception ex) when (!context.Response.HasStarted && !context.RequestAborted.IsCancellationRequested)
         {
             var problem = ToProblem(ex);
+            // 利用者からの問い合わせを追えるように、すべてのエラー応答に ID を返す。ログに残すのは 500 だけ。
+            var traceId = Activity.Current?.Id ?? context.TraceIdentifier;
+            problem.Extensions["traceId"] = traceId;
             if (problem.Status == StatusCodes.Status500InternalServerError)
             {
-                // 利用者からの問い合わせとログを突き合わせられるように、同じ ID を応答にも返す。
-                var traceId = Activity.Current?.Id ?? context.TraceIdentifier;
-                problem.Extensions["traceId"] = traceId;
                 logger.LogError(ex, "Unhandled exception. TraceId={TraceId} {Method} {Path} Query={Query}",
                     traceId, context.Request.Method, context.Request.Path.Value, DescribeQuery(context.Request.Query));
             }

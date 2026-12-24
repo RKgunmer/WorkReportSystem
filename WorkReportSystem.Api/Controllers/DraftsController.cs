@@ -27,8 +27,9 @@ public class DraftsController(IDraftService drafts) : ApiControllerBase
         return NoContent();
     }
 
-    /// <summary>DRAFT-03（未実装・管理者のみ）</summary>
-    [ProducesResponseType(StatusCodes.Status501NotImplemented)]
+    /// <summary>DRAFT-03 子報告書の下書きの論理削除（管理者のみ）</summary>
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     [HttpDelete("reports/{reportId:guid}")]
     [Authorize(Policy = AuthorizationPolicies.AdminOnly)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]

@@ -10,5 +10,7 @@ public static class AuditCodes
     /// <summary>本登録後の訂正（REPORT-05）。下書き保存は監査対象外。</summary>
     public const string ActionUpdate = "Update";
     public const string ActionVoid = "Void";
+    /// <summary>下書きの手動削除（論理削除）。</summary>
+    public const string ActionDelete = "Delete";
     public const string ActionPdfExport = "PdfExport";
 }
