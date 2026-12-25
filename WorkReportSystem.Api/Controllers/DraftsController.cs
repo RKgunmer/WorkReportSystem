@@ -16,8 +16,9 @@ public class DraftsController(IDraftService drafts) : ApiControllerBase
     public async Task<ActionResult<PagedResult<DraftModel>>> List([FromQuery] int page = 1, CancellationToken ct = default) =>
         await drafts.ListAsync(page, ct);
 
-    /// <summary>DRAFT-02（未実装・管理者のみ）</summary>
-    [ProducesResponseType(StatusCodes.Status501NotImplemented)]
+    /// <summary>DRAFT-02 案件の下書きの論理削除（管理者のみ）</summary>
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     [HttpDelete("cases/{caseId:guid}")]
     [Authorize(Policy = AuthorizationPolicies.AdminOnly)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]

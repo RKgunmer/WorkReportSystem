@@ -81,9 +81,33 @@ public class DraftService(IAppDbContext db, ICurrentUser currentUser, TimeProvid
             page, PageSize, totalCount);
     }
 
-    // TODO DRAFT-02: 管理者のみ。Draft、UpdatedAt から180日経過、有効な子ゼロを単一トランザクションで再確認し論理削除＋監査。
-    public Task DeleteCaseDraftAsync(Guid caseId, CancellationToken ct) =>
-        throw new FeatureNotImplementedException("DRAFT-02");
+    // DRAFT-02: 管理者のみ(403)。存在・論理削除(404) → 状態・経過日数・有効な子(409)。
+    // 親を排他ロックしてから子を数える。子の追加（REPORT-01）も親を読み取りロックするため、数えた後に子は増えない。
+    public async Task DeleteCaseDraftAsync(Guid caseId, CancellationToken ct)
+    {
+        if (!currentUser.IsAdmin) throw new ForbiddenException();
+
+        await using var transaction = await db.BeginTransactionAsync(ct);
+        var workCase = await db.LockWorkCaseAsync(caseId, ct);
+
+        if (workCase is null || workCase.IsDeleted) throw new NotFoundException();
+        if (workCase.Status != RecordStatus.Draft)
+            throw new InvalidStateException("下書き状態の案件だけを削除できます。");
+
+        var now = UtcClock.Now(clock);
+        EnsureOldEnough(workCase.UpdatedAt, now);
+        if (await db.Reports.AsNoTracking().AnyAsync(x => x.CaseId == caseId && !x.IsDeleted, ct))
+            throw new InvalidStateException("報告書が残っている案件は削除できません。先に報告書の下書きを削除してください。");
+
+        var userId = currentUser.UserId;
+        workCase.IsDeleted = true;
+        workCase.DeletedAt = now;
+        workCase.DeletedBy = userId;
+        db.AuditLogs.Add(DeleteAudit(AuditCodes.TargetWorkCase, caseId, userId, now));
+
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+    }
 
     // DRAFT-03: 管理者のみ(403)。存在・論理削除(404) → 状態・経過日数(409)。
     // ロックは 親案件 → 子報告書 の順。判定はすべてロックを取得した後の値で行う。
@@ -106,28 +130,35 @@ public class DraftService(IAppDbContext db, ICurrentUser currentUser, TimeProvid
             throw new InvalidStateException("下書き状態の報告書だけを削除できます。");
 
         var now = UtcClock.Now(clock);
-        if (report.UpdatedAt > now.AddDays(-DeletableAfterDays))
-            throw new InvalidStateException($"最終更新から{DeletableAfterDays}日が経過していない下書きは削除できません。");
+        EnsureOldEnough(report.UpdatedAt, now);
 
         // 削除の日時と実行者は専用列に記録し、最終更新の日時と利用者は残す。
         var userId = currentUser.UserId;
         report.IsDeleted = true;
         report.DeletedAt = now;
         report.DeletedBy = userId;
-        db.AuditLogs.Add(new AuditLog
-        {
-            TargetType = AuditCodes.TargetReport,
-            TargetId = reportId,
-            ActorUserId = userId,
-            Action = AuditCodes.ActionDelete,
-            OccurredAt = now,
-            // 本文は記録せず、変更した項目名だけを残す。
-            DetailsJson = JsonSerializer.Serialize(new { changedFields = new[] { "isDeleted", "deletedAt", "deletedBy" } })
-        });
+        db.AuditLogs.Add(DeleteAudit(AuditCodes.TargetReport, reportId, userId, now));
 
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
     }
+
+    private static void EnsureOldEnough(DateTime updatedAt, DateTime now)
+    {
+        if (updatedAt > now.AddDays(-DeletableAfterDays))
+            throw new InvalidStateException($"最終更新から{DeletableAfterDays}日が経過していない下書きは削除できません。");
+    }
+
+    /// <summary>本文は記録せず、変更した項目名だけを残す。</summary>
+    private static AuditLog DeleteAudit(string targetType, Guid targetId, Guid actor, DateTime occurredAt) => new()
+    {
+        TargetType = targetType,
+        TargetId = targetId,
+        ActorUserId = actor,
+        Action = AuditCodes.ActionDelete,
+        OccurredAt = occurredAt,
+        DetailsJson = JsonSerializer.Serialize(new { changedFields = new[] { "isDeleted", "deletedAt", "deletedBy" } })
+    };
 
     private sealed class DraftRow
     {

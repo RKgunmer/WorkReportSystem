@@ -24,6 +24,9 @@ public class ReportService(
         input = ReportDraftValidator.NormalizeAndValidate(input);
 
         var userId = currentUser.UserId;
+        // 親の確認から子の保存までの間に、親が削除（DRAFT-02）されないようにする。
+        // RepeatableRead により、読んだ親はコミットまで他の接続から更新できない。子の追加どうしは妨げない。
+        await using var transaction = await db.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
         var parent = await db.WorkCases.AsNoTracking()
             .Where(x => x.CaseId == caseId && !x.IsDeleted)
             .Select(x => new { x.Status, x.CreatedBy })
@@ -82,8 +85,8 @@ public class ReportService(
             DetailsJson = AuditDetails.ChangedFields(input)
         });
 
-        // 1 回の SaveChanges は 1 トランザクションなので、報告書・作業区分・監査ログは一括で確定する。
         await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
 
         return ToDetail(report, input);
     }
