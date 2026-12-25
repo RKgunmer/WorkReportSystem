@@ -21,11 +21,6 @@ public class CreateCaseRequest
         PostalCode, PrefectureCode, CityAddress, PhoneNumber, FaxNumber, EmailAddress);
 }
 
-public class UpdateCaseRequest : CreateCaseRequest
-{
-    public string? ExpectedRowVersion { get; init; }
-}
-
 /// <summary>CASE-03 の応答。日時は JST (+09:00)、RowVersion は Base64。</summary>
 public record CreateCaseResponse(
     Guid CaseId, string? CaseNo, string Status, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, string RowVersion)
@@ -76,3 +71,6 @@ public record UpdateCaseDraftResponse(Guid CaseId, string Status, DateTimeOffset
     public static UpdateCaseDraftResponse From(CaseUpdateResult result) => new(
         result.CaseId, result.Status, result.UpdatedAt, result.RowVersion);
 }
+
+/// <summary>CASE-06 の PATCH 入力。部分更新の扱いと編集できる項目は CASE-04 と同じ。</summary>
+public class CorrectCaseRequest : UpdateCaseDraftRequest;

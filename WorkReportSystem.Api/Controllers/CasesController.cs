@@ -6,7 +6,6 @@ using WorkReportSystem.Application.Models;
 namespace WorkReportSystem.Api.Controllers;
 
 [Route("api/cases")]
-[ProducesResponseType(StatusCodes.Status501NotImplemented)]
 public class CasesController(ICaseService cases, IReportService reports) : ApiControllerBase
 {
     /// <summary>CASE-01 本登録案件の検索・一覧</summary>
@@ -54,10 +53,15 @@ public class CasesController(ICaseService cases, IReportService reports) : ApiCo
         Guid caseId, [FromQuery] CaseReportsRequest request, CancellationToken ct) =>
         await cases.GetReportsAsync(caseId, request.ToQuery(), ct);
 
-    /// <summary>CASE-06（未実装）</summary>
+    /// <summary>CASE-06 本登録済み案件の客先情報の訂正</summary>
     [HttpPatch("{caseId:guid}")]
-    public async Task<ActionResult<RowVersionResult>> UpdateRegistered(Guid caseId, UpdateCaseRequest request, CancellationToken ct) =>
-        await cases.UpdateRegisteredAsync(caseId, request.ToInput(), request.ExpectedRowVersion, ct);
+    [ProducesResponseType<CorrectCaseResult>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<CorrectCaseResult>> Correct(Guid caseId, CorrectCaseRequest request, CancellationToken ct) =>
+        await cases.CorrectAsync(caseId, request.ToPatch(), request.ExpectedRowVersion, ct);
 
     /// <summary>REPORT-01 子報告書の下書き作成</summary>
     [HttpPost("{caseId:guid}/reports")]

@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using WorkReportSystem.Application.Exceptions;
 using WorkReportSystem.Application.Interfaces;
@@ -9,8 +10,8 @@ using WorkReportSystem.Domain.Entities;
 namespace WorkReportSystem.Application.Services;
 
 /// <summary>
-/// CASE-01〜05 を実装する。CASE-06 は骨格実装で、入力形式の検証後に 501 を返す。
-/// 更新の実装時は 存在(404)→権限(403)→状態(409)→rowversion(409) の順に判定する。
+/// CASE-01〜06 を実装する。
+/// 更新は 存在(404)→権限(403)→状態(409)→rowversion(409) の順に判定する。
 /// </summary>
 public class CaseService(IAppDbContext db, ICurrentUser currentUser) : ICaseService
 {
@@ -226,19 +227,71 @@ public class CaseService(IAppDbContext db, ICurrentUser currentUser) : ICaseServ
             query.Page, query.PageSize, totalCount);
     }
 
-    // TODO CASE-06: 作成者＋管理者。Registered のみ。RegistrationValidator.ValidateCase と監査ログを同一トランザクションで。
-    public Task<RowVersionResult> UpdateRegisteredAsync(Guid caseId, CaseInput input, string? expectedRowVersion, CancellationToken ct)
+    // CASE-06: 存在(404) → 権限(403) → 状態(409) → rowversion(409) → 業務検証(422)。
+    // 親案件を排他ロックし、判定はすべてロックを取得した後の値で行う。子報告書は変更しないためロックしない。
+    public async Task<CorrectCaseResult> CorrectAsync(Guid caseId, CasePatch patch, string? expectedRowVersion, CancellationToken ct)
     {
-        CaseDraftValidator.NormalizeAndValidate(input);
-        RowVersionValidator.Parse(expectedRowVersion);
-        throw new FeatureNotImplementedException("CASE-06");
+        var values = CaseDraftValidator.NormalizeAndValidate(patch.Values);
+        var expected = RowVersionValidator.Parse(expectedRowVersion);
+
+        // 例外で抜けた場合はコミットせずに破棄されるため、すべて取り消される。
+        await using var transaction = await db.BeginTransactionAsync(ct);
+        var workCase = await db.LockWorkCaseAsync(caseId, ct);
+
+        if (workCase is null || workCase.IsDeleted) throw new NotFoundException();
+        if (workCase.CreatedBy != currentUser.UserId && !currentUser.IsAdmin) throw new ForbiddenException();
+        if (workCase.Status != RecordStatus.Registered)
+            throw new InvalidStateException("本登録済みの案件だけを訂正できます。");
+        if (!workCase.RowVersion.AsSpan().SequenceEqual(expected))
+            throw new ConcurrencyConflictException();
+
+        var before = ContentOf(workCase);
+        Apply(workCase, values, patch.Specified);
+        // 訂正後の内容全体が、本登録の必須条件を満たすことを確認する。
+        RegistrationValidator.ValidateCase(workCase);
+        await EnsurePrefectureExistsAsync(workCase.PrefectureCode, ct);
+
+        var changed = ChangedFields(before, ContentOf(workCase));
+        // 値が何も変わらない場合は、監査ログを増やさず現在の状態を返す（REPORT-05 と同じ暫定方針）。
+        if (changed.Count > 0)
+        {
+            var userId = currentUser.UserId;
+            var now = UtcClock.Now();
+            workCase.UpdatedBy = userId;
+            workCase.UpdatedAt = now;
+            db.AuditLogs.Add(new AuditLog
+            {
+                TargetType = AuditCodes.TargetWorkCase,
+                TargetId = caseId,
+                ActorUserId = userId,
+                Action = AuditCodes.ActionUpdate,
+                OccurredAt = now,
+                // 客先情報は記録せず、変更した項目名だけを残す。
+                DetailsJson = JsonSerializer.Serialize(new { changedFields = changed })
+            });
+
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+        }
+
+        return new CorrectCaseResult(
+            workCase.CaseId, workCase.CaseNo!, workCase.Status, Jst.FromUtc(workCase.UpdatedAt),
+            Convert.ToBase64String(workCase.RowVersion));
     }
+
+    private static CaseInput ContentOf(WorkCase x) => new(
+        x.CustomerName, x.CustomerDepartment, x.CustomerPosition, x.CustomerContactName,
+        x.PostalCode, x.PrefectureCode, x.CityAddress, x.PhoneNumber, x.FaxNumber, x.EmailAddress);
+
+    /// <summary>値が変わった項目の名前（camelCase）。</summary>
+    private static List<string> ChangedFields(CaseInput before, CaseInput after) => typeof(CaseInput).GetProperties()
+        .Where(p => !Equals(p.GetValue(before), p.GetValue(after)))
+        .Select(p => JsonNamingPolicy.CamelCase.ConvertName(p.Name))
+        .ToList();
 
     private static CaseDetailModel ToDetail(WorkCase x) => new(
         x.CaseId, x.CaseNo, x.Status,
-        new CaseInput(
-            x.CustomerName, x.CustomerDepartment, x.CustomerPosition, x.CustomerContactName,
-            x.PostalCode, x.PrefectureCode, x.CityAddress, x.PhoneNumber, x.FaxNumber, x.EmailAddress),
+        ContentOf(x),
         x.CreatedBy, Jst.FromUtc(x.CreatedAt),
         x.UpdatedBy, Jst.FromUtc(x.UpdatedAt),
         Convert.ToBase64String(x.RowVersion));

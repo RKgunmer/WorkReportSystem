@@ -1,7 +1,6 @@
 namespace WorkReportSystem.Application.Models;
 
 public record PagedResult<T>(IReadOnlyList<T> Items, int Page, int PageSize, int TotalCount);
-public record RowVersionResult(string RowVersion);
 public record MeModel(Guid UserId, string? DisplayName, string? Email, bool IsAdmin, bool IsRegisteredUser, bool? IsActive);
 public record LookupItem(string Code, string Name);
 /// <summary>DRAFT-01 の 1 件。CreatedBy は下書き（案件または報告書）の作成者。</summary>

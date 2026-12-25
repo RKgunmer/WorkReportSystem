@@ -37,3 +37,6 @@ public record CaseDetailModel(
 public record CasePatch(CaseInput Values, IReadOnlySet<string> Specified);
 
 public record CaseUpdateResult(Guid CaseId, string Status, DateTimeOffset UpdatedAt, string RowVersion);
+
+/// <summary>CASE-06 の結果。CaseNo は訂正前と同じ。</summary>
+public record CorrectCaseResult(Guid CaseId, string CaseNo, string Status, DateTimeOffset UpdatedAt, string RowVersion);

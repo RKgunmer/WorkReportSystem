@@ -9,5 +9,5 @@ public interface ICaseService
     Task<CaseDetailModel> CreateDraftAsync(CaseInput input, CancellationToken ct);                        // CASE-03
     Task<CaseUpdateResult> UpdateDraftAsync(Guid caseId, CasePatch patch, string? expectedRowVersion, CancellationToken ct);      // CASE-04
     Task<PagedResult<ReportSummaryModel>> GetReportsAsync(Guid caseId, CaseReportsQuery query, CancellationToken ct); // CASE-05
-    Task<RowVersionResult> UpdateRegisteredAsync(Guid caseId, CaseInput input, string? expectedRowVersion, CancellationToken ct); // CASE-06
+    Task<CorrectCaseResult> CorrectAsync(Guid caseId, CasePatch patch, string? expectedRowVersion, CancellationToken ct);          // CASE-06
 }

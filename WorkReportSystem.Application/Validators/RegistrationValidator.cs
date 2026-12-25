@@ -2,7 +2,7 @@ using WorkReportSystem.Domain.Entities;
 
 namespace WorkReportSystem.Application.Validators;
 
-/// <summary>本登録・訂正時の親子必須項目。REPORT-04・05 で使用。CASE-06 は実装時に呼び出す。</summary>
+/// <summary>本登録・訂正時の親子必須項目。REPORT-04・05 と CASE-06 で使用。</summary>
 public static class RegistrationValidator
 {
     public static void ValidateCase(WorkCase workCase)

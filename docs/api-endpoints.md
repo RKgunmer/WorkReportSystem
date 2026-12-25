@@ -11,7 +11,7 @@
 | CASE-03 | POST `/api/cases` | 認証済み | 認証 | 実装（201） |
 | CASE-04 | PATCH `/api/cases/{caseId}/draft` | 本人・管理 | **認証 + 本人・管理** | 実装 |
 | CASE-05 | GET `/api/cases/{caseId}/reports` | 全員 | **認証 + Draft 親は本人・管理** | 実装 |
-| CASE-06 | PATCH `/api/cases/{caseId}` | 本人・管理 | 認証 | 501 |
+| CASE-06 | PATCH `/api/cases/{caseId}` | 本人・管理 | **認証 + 本人・管理** | 実装 |
 | REPORT-01 | POST `/api/cases/{caseId}/reports` | 他者の登録済み親にも追加可 | **認証 + Draft 親は本人・管理** | 実装（201） |
 | REPORT-02 | GET `/api/reports/{reportId}` | Registered 全員 / Draft 本人・管理 | **認証 + Draft は本人・管理** | 実装 |
 | REPORT-03 | PATCH `/api/reports/{reportId}/draft` | 本人・管理 | **認証 + 本人・管理** | 実装 |
@@ -121,3 +121,16 @@
 - 報告書が残っている場合は、先に DRAFT-03 で削除する（子 → 親の順）
 - 応答 204。監査ログ（`WorkCase` / `Delete`）を同じトランザクションで記録する
 - 401 未認証 / 403 管理者以外 / 404 未存在・論理削除済み / 409 `invalid-state`（`Registered`、180 日未満、有効な報告書がある）
+
+## CASE-06（本登録済み案件の客先情報の訂正）
+
+```json
+{ "expectedRowVersion": "<Base64>", "customerName": "訂正後の客先名" }
+```
+
+- 部分更新。指定できる項目は CASE-04 と同じ。省略した項目は変更せず、`null` か空文字はクリアする
+- 訂正後の内容全体が本登録の必須条件を満たさない場合は 422
+- 応答 200: `caseId`、`caseNo`（不変）、`status`、`updatedAt`（JST）、`rowVersion`
+- 400 未知・編集禁止の項目 / 403 作成者・管理者以外 / 404 未存在・論理削除 / 409 `invalid-state`（Draft）、`concurrency-conflict` / 422 入力・業務検証、`expectedRowVersion` の欠損
+- 値が変わらない要求は 200 を返し、`rowVersion` と監査ログは変化しない
+- 子報告書の `reportVersion` は変えない。以後の PDF は訂正後の客先情報で出力する
