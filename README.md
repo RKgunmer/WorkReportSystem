@@ -101,6 +101,10 @@ dotnet run --project WorkReportSystem.Api --launch-profile https
 - OpenAPI: `/openapi/v1.json` （Development のみ）
 - ヘルスチェック: `/health/live`（プロセス）、`/health/ready`（DB 接続）。どちらも匿名
 
+## テスト
+
+実プロセスと一時 DB を使う e2e テストは [tests/e2e](tests/e2e/README.md) にあります。
+
 ## 共通仕様
 
 | 状況 | 応答 |
