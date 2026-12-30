@@ -25,7 +25,7 @@ LocalJwt の署名鍵を持つ人は、任意の利用者や管理者になり�
 - [ ] 管理者ロールを割り当てた利用者だけが管理者 API に到達する
 - [ ] LocalJwt で作られた利用者が `Users` に残る DB を、本番に流用していない（検証用 DB は作り直す）
 - [ ] `ASPNETCORE_ENVIRONMENT` が本番では `Development` になっていない
-- [ ] **（必須）** `OtherWorkTypeCodes` を確定コードへ更新した（`appsettings.json` は空。[本番デプロイ手順](deployment.md)）
+- [ ] **（必須）** `OtherWorkTypeCodes`（`OTHER`）と作業区分マスタが一致している（[本番デプロイ手順](deployment.md)）
 
 ## GitHub 公開前チェック
 
@@ -49,7 +49,7 @@ LocalJwt の署名鍵を持つ人は、任意の利用者や管理者になり�
 
 - [ ] `bin/`、`obj/`、`.vs/`、`*.user` が除外されている（`.gitignore`）
 - [ ] Git ルートは `WorkReportSystem`。その外にある設計資料（定義書、API 一覧）が混入していない。指示書（`CLAUDE.md`）はルートに置いて公開対象になるため、公開してよい内容か確認した
-- [ ] `DDLv4.sql` とシード（`seed.dev.sql`、`seed.worktypes.dev.sql`）がルートにあり、README の相対パスと一致している
+- [ ] `DDLv4.sql` とシード（`seed.dev.sql`、`seed.worktypes.sql`）がルートにあり、README の相対パスと一致している
 - [ ] 設計資料（`.xlsx` など）を同梱することにした場合は、作成者名・社内パス・コメント・非公開メモが残っていない
 - [ ] `LICENSE`（MIT）の著作権者名が公開する名義になっている
 - [ ] Git の `user.name` と `user.email` が公開してよい値になっている（コミット履歴に残る）

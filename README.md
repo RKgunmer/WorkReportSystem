@@ -32,7 +32,7 @@ sqlcmd -S ".\SQLEXPRESS" -E -b -I -f 65001 -d <DATABASE> -i .\DDLv4.1.void-reaso
 | ファイル | 内容 |
 |---|---|
 | `seed.dev.sql` | 都道府県 47 件 |
-| `seed.worktypes.dev.sql` | 作業区分の仮コード。**開発専用** |
+| `seed.worktypes.sql` | 作業区分の確定 5 区分（開発・本番の共通） |
 
 アプリ用の DB ユーザーには、必要なテーブルのデータ操作権限だけを与え、`db_owner` は付与しないでください。
 
@@ -60,7 +60,7 @@ $env:EntraId__ClientId = "<API-CLIENT-ID>"
 | 設定キー | 内容 |
 |---|---|
 | `Auth:Provider` | `EntraId`（既定）か `LocalJwt` |
-| `OtherWorkTypeCodes` | 「その他」の作業区分コードの配列。選択時は `otherText` が必須。未設定だとこの検証は行われない（起動時に警告） |
+| `OtherWorkTypeCodes` | 「その他」の作業区分コードの配列。選択時は `otherText` が必須。`appsettings.json` で `OTHER` を指定済み。空にするとこの検証は行われない（起動時に警告） |
 | `Pdf:License` | QuestPDF のライセンス種別（`Community` / `Professional` / `Enterprise`）。未設定だと PDF 出力は失敗する（起動時に警告）。[利用条件](https://www.questpdf.com/pricing)を確認して指定する |
 | `Pdf:FontFamily` | PDF に使う、サーバーの日本語フォント名。既定は `BIZ UDPゴシック`（英語版 OS では `BIZ UDPGothic`） |
 

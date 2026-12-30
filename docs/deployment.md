@@ -4,14 +4,14 @@
 
 ## 必須チェック（1 つでも満たさない場合はデプロイしない）
 
-- [ ] **`OtherWorkTypeCodes` を確定コードへ更新した。** 開発は仮コード `DEV_OTHER` で進めているが、本番では使わない
-- [ ] 確定した「その他」コードが本番 DB の `WorkTypeMaster` に有効な状態で登録され、構成の値と一致している
-- [ ] 本番 DB に `seed.worktypes.dev.sql`（`DEV_` コード）を適用していない
+- [ ] 本番 DB に `seed.worktypes.sql`（確定 5 区分）を適用した
+- [ ] `OtherWorkTypeCodes`（`appsettings.json` は `OTHER`）が、本番 DB の有効な作業区分と一致している
+- [ ] 本番 DB に以前の仮コード（`DEV_`）が有効なまま残っていない
 - [ ] 本番 DB に `DDLv4.1.void-reason.sql` を適用した（未適用だと報告書を読み書きする API がすべて失敗する）
 - [ ] QuestPDF の利用条件を確認し、該当するライセンスを `Pdf__License` に指定した（`Community` は年間総収益 100 万 USD 未満などの条件があり、公的機関と上場企業は対象外）
 - [ ] `ASPNETCORE_ENVIRONMENT` が `Production` で、`Auth:Provider` が `EntraId`（または未設定）である
 
-`OtherWorkTypeCodes` が未設定でも API は起動し、「その他」の自由入力必須チェックだけが行われません（起動時の警告のみ）。
+`OtherWorkTypeCodes` が空でも API は起動し、「その他」の自由入力必須チェックだけが行われません（起動時の警告のみ）。
 誤ったコードを設定した場合は警告も出ないため、下の「起動後の確認」で確かめてください。
 
 ## 手順
@@ -19,7 +19,7 @@
 ### 1. データベース
 
 1. 空のデータベースに `DDLv4.sql`、続けて `DDLv4.1.void-reason.sql` を適用する（稼働中の DB は下の「列追加の適用」）
-2. 都道府県と作業区分の正式なマスタを登録する（作業区分の正式コードと登録方法は未確定）
+2. `seed.dev.sql`（都道府県 47 件）と `seed.worktypes.sql`（作業区分 5 件）でマスタを登録する
 3. アプリ用の DB ユーザーには必要なデータ操作権限だけを与える（`db_owner` は付与しない）
 
 #### 列追加の適用（稼働中の DB）
@@ -61,7 +61,7 @@ sqlcmd -S "<SERVER>" -E -b -I -f 65001 -d <DATABASE> -i .\DDLv4.1.void-reason.sq
 | `ConnectionStrings__WorkReportDb` | 本番 DB の接続文字列 |
 | `EntraId__TenantId` | テナント ID |
 | `EntraId__ClientId` | API のクライアント ID |
-| `OtherWorkTypeCodes__0` | 確定した「その他」コード（複数ある場合は `__1`、`__2` …） |
+| `OtherWorkTypeCodes__0` | 通常は不要（`appsettings.json` の `OTHER` を上書きする場合だけ指定） |
 | `Pdf__License` | `Community` / `Professional` / `Enterprise` |
 | `Pdf__FontFamily` | 必要な場合のみ。サーバーにある日本語フォント名（既定 `BIZ UDPゴシック`） |
 

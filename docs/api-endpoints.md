@@ -64,7 +64,7 @@
 ## REPORT-05（本登録済み報告書の訂正）
 
 ```json
-{ "expectedRowVersion": "<Base64>", "workDetails": "訂正後の内容", "workTypes": [ { "workTypeCode": "DEV_REPAIR" } ] }
+{ "expectedRowVersion": "<Base64>", "workDetails": "訂正後の内容", "workTypes": [ { "workTypeCode": "REPAIR" } ] }
 ```
 
 - 部分更新。指定できる項目は REPORT-03 と同じ。省略した項目は変更せず、`null` か空文字はクリアする。`workTypes` は一覧全体を置き換える
@@ -134,3 +134,18 @@
 - 400 未知・編集禁止の項目 / 403 作成者・管理者以外 / 404 未存在・論理削除 / 409 `invalid-state`（Draft）、`concurrency-conflict` / 422 入力・業務検証、`expectedRowVersion` の欠損
 - 値が変わらない要求は 200 を返し、`rowVersion` と監査ログは変化しない
 - 子報告書の `reportVersion` は変えない。以後の PDF は訂正後の客先情報で出力する
+
+## 作業区分
+
+| `workTypeCode` | 名称 |
+|---|---|
+| `REPAIR` | 修理 |
+| `ADJUST` | 調整 |
+| `INSPECT` | 点検 |
+| `DELIVERY` | 納入立会 |
+| `OTHER` | その他（`otherText` が必須。100 文字以内） |
+
+- REPORT-01・03・05 の `workTypes` に、未定義または無効な区分を新しく指定すると 422
+- `OTHER` の `otherText` が未入力・空白のみの場合は 422（REPORT-01・03・04・05）
+- LOOKUP-01 はコードと名称を返す。報告書の取得はコードと `otherText` を返し、PDF は名称を印字する（その他は `その他（内容）`）
+
