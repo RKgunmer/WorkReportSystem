@@ -43,7 +43,7 @@ PDF は保存していないため、バックアップの対象は DB だけで
 
    ```powershell
    $env:SequenceKey = "R-2027"; $env:LastNumber = "123"
-   sqlcmd -S "<SERVER>.database.windows.net" -d <RESTORED_DATABASE> -G -b -I -f 65001 -i .\restore.sequences.sql
+   sqlcmd -S "<SERVER>.database.windows.net" -d <RESTORED_DATABASE> -G -U "<ENTRA_ADMIN>" -b -I -f 65001 -i .\restore.sequences.sql
    ```
 
    元の DB を読めない場合は、最後に発行した PDF の番号を確認し、余裕を持たせて進める（欠番は許容する）

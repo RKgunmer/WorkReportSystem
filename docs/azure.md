@@ -1,7 +1,7 @@
 # Azure の構成とデプロイ
 
-2026-12-30 に、Azure App Service と Azure SQL Database を使うことに決めました。Azure のリソースはまだ作成していないため、**この手順は実環境で未確認です。**
-先に無料の [F1 プランで検証](#f1-プランでの検証)し、本番は Standard 以上でスロットを使います。
+2026-12-30 に、Azure App Service と Azure SQL Database を使うことに決めました。無料の [F1 プランでの検証](#f1-プランでの検証)は 2026-12-31 に一通り終えました（結果は[不一致一覧](discrepancies.md) 第30章）。
+本番は Standard 以上でスロットを使います。**本番のリソースは未作成で、スロットを使う手順は未確認です。**
 
 ## 本番の構成
 
@@ -50,25 +50,28 @@
 
 ### 1. データベース
 
-1. 照合順序 `Japanese_CI_AS` を指定して、本番用と `staging` 用のデータベースを作る
+1. 照合順序 `Japanese_CI_AS` を指定して（Azure の既定は `SQL_Latin1_General_CP1_CI_AS`。無料枠の画面から作ると見落としやすいため、`az sql db create --collation Japanese_CI_AS` を勧める）、本番用と `staging` 用のデータベースを作る
 2. SQL サーバーに Microsoft Entra 管理者を設定し、認証を Microsoft Entra のみにする
 3. App Service からの接続を許可する（可能ならプライベートエンドポイント。難しければファイアウォール規則）
 4. それぞれのデータベースに、Entra 管理者で次の順に適用する
 
 ```powershell
 $server = "<SERVER>.database.windows.net"
+$admin = "<ENTRA_ADMIN>"   # Entra 管理者のユーザー名。-P を付けないと、ログイン画面が開く (MFA 可)
 foreach ($f in 'DDLv4.sql','DDLv4.1.void-reason.sql','seed.dev.sql','seed.worktypes.sql','role.app.sql') {
-  sqlcmd -S $server -d <DATABASE> -G -b -I -f 65001 -i .\$f
+  sqlcmd -S $server -d <DATABASE> -G -U $admin -b -I -f 65001 -i .\$f
   if ($LASTEXITCODE) { throw $f }
 }
 # マネージド ID を有効にした後（手順 2）に実行する。staging の DB では "<APP>/slots/staging"
 $env:AppIdentity = "<APP>"
-sqlcmd -S $server -d <DATABASE> -G -b -I -f 65001 -i .\user.azure.sql
+sqlcmd -S $server -d <DATABASE> -G -U $admin -b -I -f 65001 -i .\user.azure.sql
 ```
 
-`user.azure.sql` は Azure SQL Database 専用で、手元の SQL Server では動作を確認できません。
+`user.azure.sql` は Azure SQL Database 専用です。Cloud Shell には `sqlcmd` が入っていないため、使う場合は [go-sqlcmd](https://github.com/microsoft/go-sqlcmd) を追加します（`-G` だけでログインでき、`-f` と環境変数 `AppIdentity` は使わず、`$(AppIdentity)` を名前に置き換えて実行する）。
 
 ### 2. App Service
+
+CLI でプランを作る場合は、Windows にするため `az appservice plan create` に `--is-linux false` を付ける。API 用のアプリ登録は、マニフェストの `requestedAccessTokenVersion` が `2` であることを確認する。
 
 - [ ] プラットフォームを 64 ビットにする（本番は `win-x64` で発行するため）
 - [ ] 「HTTPS のみ」を有効、最小 TLS バージョンを 1.2 以上にする
@@ -80,6 +83,7 @@ sqlcmd -S $server -d <DATABASE> -G -b -I -f 65001 -i .\user.azure.sql
 ### 3. GitHub
 
 - [ ] デプロイ用の Entra ID アプリに、フェデレーション資格情報を 2 つ登録する（environment の `staging` と `production`）。API 用のアプリ登録とは分ける
+  - サブジェクトの形式は `repo:<所有者>@<所有者 ID>/<リポジトリ>@<リポジトリ ID>:environment:<環境名>`（[2026 年 7 月 15 日以降に作られたリポジトリの形式](https://github.blog/changelog/2026-04-23-immutable-subject-claims-for-github-actions-oidc-tokens/)）。数値の ID は `https://api.github.com/repos/<所有者>/<リポジトリ>` の `owner.id` と `id`
 - [ ] そのアプリに、App Service の「Web サイト共同作成者」だけを割り当てる（サブスクリプション全体には付けない）
 - [ ] environment `staging` と `production` を作り、`production` に承認者を設定する
 - [ ] それぞれの environment に secrets を登録する: `AZURE_CLIENT_ID`、`AZURE_TENANT_ID`、`AZURE_SUBSCRIPTION_ID`
