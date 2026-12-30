@@ -17,4 +17,10 @@
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
+  <!-- 帳票のフォント (SIL OFL 1.1)。ライセンスは Pdf/Fonts/OFL.txt。 -->
+  <ItemGroup>
+    <EmbeddedResource Include="Pdf\Fonts\*.ttf" />
+    <Content Include="Pdf\Fonts\OFL.txt" Link="licenses\BIZUDPGothic-OFL.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

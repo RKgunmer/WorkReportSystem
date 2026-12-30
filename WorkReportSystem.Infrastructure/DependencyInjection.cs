@@ -28,10 +28,7 @@ public static class DependencyInjection
 
         services.Configure<PdfOptions>(configuration.GetSection(PdfOptions.Section));
         services.AddSingleton<IReportPdfRenderer, QuestPdfReportRenderer>();
-        // コンテナーに依存せず同じ帳票になるように、サーバーのシステムフォントを使う。
-        QuestPDF.Settings.UseSystemFonts = true;
-        // 利用者が入力した特殊な文字 1 つで、出力全体が失敗しないようにする（フォントがない場合は失敗する）。
-        QuestPDF.Settings.ThrowOnMissingTextGlyphs = false;
+        QuestPdfReportRenderer.RegisterFonts();
         return services;
     }
 }

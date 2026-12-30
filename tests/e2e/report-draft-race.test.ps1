@@ -1,8 +1,10 @@
 ﻿# DRAFT-03 と REPORT-03・04 の同時実行
-param([string]$Server = '.\SQLEXPRESS', [int]$Port = 5399)
+param([string]$Server = '.\SQLEXPRESS', [int]$Port = 5399, [ValidateRange(-1, 3)][int]$Shard = -1)
 . "$PSScriptRoot\Common.ps1"
 
-Invoke-E2E -Name 'ReportDraftRace' -Server $Server -Port $Port -Body {
+# -Shard 0..3 で 4 つの組み合わせのうち 1 つだけを実行する（並列に実行して時間を短くするため）。
+$name = if ($Shard -ge 0) { "ReportDraftRace$Shard" } else { 'ReportDraftRace' }
+Invoke-E2E -Name $name -Server $Server -Port $Port -Body {
   $full = @{ customerName='客先'; customerContactName='担当'; postalCode='100-0001'; prefectureCode='13'; cityAddress='住所' }
   $rep = @{ workStartDate='2026-12-20'; workEndDate='2026-12-21'; machineName='M'; serialNumber='S'; manufactureYearMonth='2020-04'; controlBoxType='Standard'; controlBoxModel='CB'; workConditions='c'; requestDetails='r'; workDetails='w'; symptom='s'; cause='c'; actionTaken='a'; followUp='f'; workTypes=@(@{workTypeCode='REPAIR'}) }
   $regCase = Api POST '/api/cases' $owner $full
@@ -42,6 +44,7 @@ Invoke-E2E -Name 'ReportDraftRace' -Server $Server -Port $Port -Body {
   foreach ($op in 'update','register') { $w = New-Target 'draftParent'; $null = (Send-Write $op $w).Result; $w = New-Target 'draftParent'; $null = (Send-Delete $w).Result }
 
   $cases = @(@('update','regParent'), @('update','draftParent'), @('register','regParent'), @('register','draftParent'))
+  if ($Shard -ge 0) { $cases = @(,$cases[$Shard]) }
   foreach ($c in $cases) {
     $op, $kind = $c
     foreach ($first in 'write','delete') {

@@ -1,7 +1,9 @@
 using System.Data;
+using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using WorkReportSystem.Application.Exceptions;
 using WorkReportSystem.Application.Interfaces;
 using WorkReportSystem.Application.Models;
@@ -10,15 +12,32 @@ using WorkReportSystem.Domain.Entities;
 namespace WorkReportSystem.Application.Services;
 
 /// <summary>
-/// PDF-01。Registered の報告書だけを、認証済みの全員に出力する。
-/// 存在・論理削除 (404) → 状態 (409) の順に判定する。ファイルは保存しない。
+/// PDF-01。Registered は認証済みの全員、Draft は作成者と管理者だけに透かし付きで出力する。Voided は出力しない。
+/// 存在・論理削除 (404) → Draft の権限 (403) → 状態 (409) の順に判定する。ファイルは保存しない。
+/// 成功は監査ログ、失敗はアプリケーションログに記録する。
 /// </summary>
 public class PdfService(
-    IAppDbContext db, ICurrentUser currentUser, TimeProvider clock, IReportPdfRenderer renderer) : IPdfService
+    IAppDbContext db, ICurrentUser currentUser, TimeProvider clock, IReportPdfRenderer renderer,
+    ILogger<PdfService> logger) : IPdfService
 {
     private const int FileNamePartLength = 50;
 
     public async Task<PdfFile> GenerateAsync(Guid reportId, CancellationToken ct)
+    {
+        try
+        {
+            return await GenerateCoreAsync(reportId, ct);
+        }
+        catch (Exception ex) when (!(ex is OperationCanceledException && ct.IsCancellationRequested))
+        {
+            // 想定外の例外の詳細は、共通の例外処理が同じ TraceId で記録する。ここでは客先情報を残さない。
+            logger.LogWarning("PdfExport failed. ReportId={ReportId} UserId={UserId} Reason={Reason} TraceId={TraceId}",
+                reportId, currentUser.UserId, ex.GetType().Name, Activity.Current?.Id);
+            throw;
+        }
+    }
+
+    private async Task<PdfFile> GenerateCoreAsync(Guid reportId, CancellationToken ct)
     {
         var (model, now) = await LoadAsync(reportId, ct);
 
@@ -33,12 +52,13 @@ public class PdfService(
             ActorUserId = currentUser.UserId,
             Action = AuditCodes.ActionPdfExport,
             OccurredAt = now,
-            ReportVersion = model.ReportVersion,
+            // 下書きには確定した版がないため NULL にする。
+            ReportVersion = model.IsDraft ? null : model.ReportVersion,
             DetailsJson = JsonSerializer.Serialize(new { result = "Success" })
         });
         await db.SaveChangesAsync(ct);
 
-        return new PdfFile(FileName(model), content);
+        return new PdfFile(FileName(reportId, model), content);
     }
 
     /// <summary>
@@ -58,16 +78,24 @@ public class PdfService(
             .SingleOrDefaultAsync(x => x.ReportId == reportId && !x.IsDeleted, ct)
             ?? throw new NotFoundException();
 
-        if (report.Status != RecordStatus.Registered)
-            throw new InvalidStateException("本登録済みの報告書だけを PDF 出力できます。");
+        // 客先情報も印字するため、親が下書きなら親の閲覧権限（CASE-02）も満たす必要がある。
+        if (!currentUser.IsAdmin &&
+            ((report.Status == RecordStatus.Draft && report.CreatedBy != currentUser.UserId) ||
+             (workCase.Status == RecordStatus.Draft && workCase.CreatedBy != currentUser.UserId)))
+            throw new ForbiddenException();
+        if (report.Status is not (RecordStatus.Draft or RecordStatus.Registered))
+            throw new InvalidStateException("無効化された報告書は PDF 出力できません。");
 
-        var workTypes = await (
-            from x in db.ReportWorkTypes.AsNoTracking()
-            join m in db.WorkTypes on x.WorkTypeCode equals m.WorkTypeCode
-            where x.ReportId == reportId
-            orderby m.SortOrder, x.WorkTypeCode
-            select new PdfWorkType(m.WorkTypeName, x.OtherText))
-            .ToListAsync(ct);
+        // 選択欄として並べるため、有効な区分をすべて読む。無効化された区分は、この報告書に付いている場合だけ含める。
+        var selected = await db.ReportWorkTypes.AsNoTracking()
+            .Where(x => x.ReportId == reportId)
+            .ToDictionaryAsync(x => x.WorkTypeCode, x => x.OtherText, StringComparer.OrdinalIgnoreCase, ct);
+        var workTypes = (await db.WorkTypes.AsNoTracking()
+                .OrderBy(x => x.SortOrder).ThenBy(x => x.WorkTypeCode).ToListAsync(ct))
+            .Where(x => x.IsActive || selected.ContainsKey(x.WorkTypeCode))
+            .Select(x => new PdfWorkType(
+                x.WorkTypeName, selected.ContainsKey(x.WorkTypeCode), selected.GetValueOrDefault(x.WorkTypeCode)))
+            .ToList();
         var prefecture = await db.Prefectures.AsNoTracking()
             .Where(x => x.PrefectureCode == workCase.PrefectureCode)
             .Select(x => x.PrefectureName).SingleOrDefaultAsync(ct);
@@ -79,9 +107,9 @@ public class PdfService(
         // 印字する出力日時と監査ログの日時は同じ値にする。
         var now = UtcClock.Now(clock);
         var model = new ReportPdfModel(
-            report.ReportNo!, report.ReportVersion, Jst.FromUtc(now),
+            report.Status == RecordStatus.Draft, report.ReportNo, report.ReportVersion, Jst.FromUtc(now),
             DateOnly.FromDateTime(Jst.FromUtc(report.CreatedAt).DateTime),
-            workCase.CaseNo!, worker,
+            workCase.CaseNo, worker,
             new PdfCustomer(
                 workCase.CustomerName, workCase.CustomerDepartment, workCase.CustomerPosition,
                 workCase.CustomerContactName, workCase.PostalCode, prefecture, workCase.CityAddress,
@@ -93,10 +121,14 @@ public class PdfService(
         return (model, now);
     }
 
-    /// <summary>R番号_機種名_客先名.pdf（定義書 v8）。R番号は一意なので、別の報告書とは重複しない。</summary>
-    private static string FileName(ReportPdfModel model)
+    /// <summary>
+    /// 定義書 v8 の名前。本登録は R番号_機種名_客先名.pdf、番号のない下書きは DRAFT_内部ID短縮値.pdf。
+    /// </summary>
+    private static string FileName(Guid reportId, ReportPdfModel model)
     {
-        var parts = new[] { model.ReportNo, Sanitize(model.MachineName), Sanitize(model.Customer.Name) };
+        if (model.IsDraft) return $"DRAFT_{reportId.ToString("N")[..8]}.pdf";
+
+        var parts = new[] { model.ReportNo!, Sanitize(model.MachineName), Sanitize(model.Customer.Name) };
         return string.Join('_', parts.Where(x => x.Length > 0)) + ".pdf";
     }
 

@@ -63,7 +63,7 @@ public class ReportsController(IReportService reports, IPdfService pdfs) : ApiCo
     public async Task<ActionResult<VoidReportResult>> Void(Guid reportId, VoidReportRequest request, CancellationToken ct) =>
         await reports.VoidAsync(reportId, request.ExpectedRowVersion, request.Reason, ct);
 
-    /// <summary>PDF-01 本登録済み報告書の PDF 出力</summary>
+    /// <summary>PDF-01 報告書の PDF 出力（下書きは作成者と管理者のみ、DRAFT の透かし付き）</summary>
     [HttpGet("pdf")]
     [Produces("application/pdf", "application/problem+json")]
     [ProducesResponseType<FileContentResult>(StatusCodes.Status200OK, "application/pdf")]

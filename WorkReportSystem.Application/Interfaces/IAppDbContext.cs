@@ -28,7 +28,7 @@ public interface IAppDbContext
     /// <summary>コミットまで読み取った行を保護したい場合に、分離レベルを指定する。</summary>
     Task<IDbContextTransaction> BeginTransactionAsync(IsolationLevel isolationLevel, CancellationToken cancellationToken = default);
 
-    // 以下の 3 つはトランザクション内で呼び出す。ロックはコミットまで保持する。
+    // 以下の 4 つはトランザクション内で呼び出す。ロックはコミットまで保持する。
     // 取得順は「親案件 → 子報告書 → 採番 (CASE → R)」とする。
 
     /// <summary>親案件を排他ロックして読む。論理削除済みも返す。</summary>
@@ -36,6 +36,9 @@ public interface IAppDbContext
 
     /// <summary>子報告書を更新ロックして読む。論理削除済みも返す。</summary>
     Task<Report?> LockReportAsync(Guid reportId, CancellationToken cancellationToken = default);
+
+    /// <summary>利用者を更新ロックして読む。複数の利用者は UserId の順に取得する。</summary>
+    Task<User?> LockUserAsync(Guid userId, CancellationToken cancellationToken = default);
 
     /// <summary>採番キーの行をロックして次の番号を返す。行がなければ 1 で作成する。</summary>
     Task<int> NextSequenceNumberAsync(string sequenceKey, CancellationToken cancellationToken = default);

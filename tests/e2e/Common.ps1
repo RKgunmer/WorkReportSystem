@@ -36,13 +36,25 @@ function Call($method, $url, $token) {
 
 function Send($method, $url, $token, $json) {
   $m = New-Object Net.Http.HttpRequestMessage((New-Object Net.Http.HttpMethod($method)), "$base$url")
-  $m.Headers.Add('Authorization', "Bearer $token")
+  if ($token) { $m.Headers.Add('Authorization', "Bearer $token") }
   if ($json) { $m.Content = New-Object Net.Http.StringContent($json, [Text.Encoding]::UTF8, 'application/json') }
   $http.SendAsync($m)
 }
 
+function Json($o) { $o | ConvertTo-Json -Depth 5 -Compress }
+
+# 結果を例外にせずに返す。$obj が文字列なら、そのまま本文として送る。
+function Req($method, $url, $token, $obj) {
+  $text = if ($null -eq $obj) { $null } elseif ($obj -is [string]) { $obj } else { Json $obj }
+  $r = (Send $method $url $token $text).Result
+  $body = $r.Content.ReadAsStringAsync().Result
+  $json = try { $body | ConvertFrom-Json } catch { $null }
+  @{ code=[int]$r.StatusCode; body=$body; json=$json; location="$($r.Headers.Location)" }
+}
+
+# -LeastPrivilege を付けると、API は role.app.sql の権限だけを持つ DB ユーザーで動く。
 function Invoke-E2E {
-  param([string]$Name, [string]$Server, [int]$Port, [scriptblock]$Body)
+  param([string]$Name, [string]$Server, [int]$Port, [scriptblock]$Body, [switch]$LeastPrivilege)
 
   $Root = (Resolve-Path "$PSScriptRoot\..\..").Path
   $srv = $Server
@@ -53,12 +65,14 @@ function Invoke-E2E {
   if (-not (Test-Path "$Root\WorkReportSystem.Api\$dll")) { throw '先に dotnet build WorkReportSystem.slnx を実行してください。' }
   if (Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue) { throw "ポート $Port は使用中です。-Port を指定してください。" }
 
-  $names = 'ASPNETCORE_ENVIRONMENT', 'ConnectionStrings__WorkReportDb', 'Auth__Provider', 'LocalJwt__SigningKey'
+  $names = 'ASPNETCORE_ENVIRONMENT', 'ConnectionStrings__WorkReportDb', 'Auth__Provider', 'LocalJwt__SigningKey', 'DOTNET_STARTUP_HOOKS', 'E2E_DB_USER'
   $saved = @{}; foreach ($n in $names) { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
   $script:fail = 0; $script:n = 0
   $proc = $null
 
   Invoke-Sql "CREATE DATABASE $db" 'master'
+  # Azure SQL Database の既定に合わせる。E2E_RCSI=0 なら SQL Server の既定（無効）で実行する。
+  if ($env:E2E_RCSI -ne '0') { Invoke-Sql "ALTER DATABASE $db SET READ_COMMITTED_SNAPSHOT ON; ALTER DATABASE $db SET ALLOW_SNAPSHOT_ISOLATION ON" 'master' }
   try {
     foreach ($f in 'DDLv4.sql', 'DDLv4.1.void-reason.sql', 'seed.dev.sql', 'seed.worktypes.sql') {
       sqlcmd -S $srv -E -C -b -I -f 65001 -d $db -i "$Root\$f" | Out-Null
@@ -69,8 +83,23 @@ function Invoke-E2E {
     $env:Auth__Provider = 'LocalJwt'
     $env:LocalJwt__SigningKey = & "$Root\tools\New-LocalJwt.ps1" -NewKey
 
+    if ($LeastPrivilege) {
+      $dbUser = 'workreport_e2e_app'
+      sqlcmd -S $srv -E -C -b -I -f 65001 -d $db -i "$Root\role.app.sql" | Out-Null
+      if ($LASTEXITCODE) { throw 'apply role.app.sql' }
+      Invoke-Sql "CREATE USER [$dbUser] WITHOUT LOGIN; ALTER ROLE [workreport_app] ADD MEMBER [$dbUser];"
+      dotnet build "$PSScriptRoot\RestrictedDbHook\RestrictedDbHook.csproj" --nologo -v q -nodeReuse:false -p:UseSharedCompilation=false -o "$Out\hook" | Out-Null
+      if ($LASTEXITCODE) { throw 'build RestrictedDbHook' }
+      $env:ConnectionStrings__WorkReportDb += ';Pooling=False'
+      $env:E2E_DB_USER = $dbUser
+      $env:DOTNET_STARTUP_HOOKS = "$Out\hook\RestrictedDbHook.dll"
+    }
+
     $base = "http://localhost:$Port"
-    $proc = Start-Process dotnet -ArgumentList "$dll --urls $base" -WorkingDirectory "$Root\WorkReportSystem.Api" -PassThru -WindowStyle Hidden -RedirectStandardOutput "$Out\api.log" -RedirectStandardError "$Out\api.err"
+    # E2E_API_EXE に発行済みの exe を指定すると、ビルド結果の代わりにそれを確認する（32 ビット版など）。
+    if ($env:E2E_API_EXE) { $exe = $env:E2E_API_EXE; $exeArgs = "--urls $base"; $dir = Split-Path $exe }
+    else { $exe = 'dotnet'; $exeArgs = "$dll --urls $base"; $dir = "$Root\WorkReportSystem.Api" }
+    $proc = Start-Process $exe -ArgumentList $exeArgs -WorkingDirectory $dir -PassThru -WindowStyle Hidden -RedirectStandardOutput "$Out\api.log" -RedirectStandardError "$Out\api.err"
     $ready = $false
     for ($i = 0; $i -lt 60 -and -not $ready; $i++) {
       if ($proc.HasExited) { break }

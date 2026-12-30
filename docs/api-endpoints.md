@@ -1,7 +1,7 @@
 # API エンドポイント一覧
 
 すべて認証とスコープが必須です。「管理」は `Admin` アプリロールです。
-「本人」の判定（作成者かどうか）は Service で行います（現時点で実装済みなのは CASE-02・04・05、REPORT-01〜06、DRAFT-01）。
+「本人」の判定（作成者かどうか）は Service で行います（現時点で実装済みなのは CASE-02・04・05、CASE-06、REPORT-01〜06、DRAFT-01、PDF-01）。
 
 | ID | メソッド・URL | 権限（仕様） | 骨格で強制する権限 | 状態 |
 |---|---|---|---|---|
@@ -21,10 +21,12 @@
 | DRAFT-01 | GET `/api/drafts` | 本人分 / 管理は全件 | **認証 + 本人分・管理は全件** | 実装 |
 | DRAFT-02 | DELETE `/api/drafts/cases/{caseId}` | 管理のみ | **管理** | 実装（204） |
 | DRAFT-03 | DELETE `/api/drafts/reports/{reportId}` | 管理のみ | **管理** | 実装（204） |
-| PDF-01 | GET `/api/reports/{reportId}/pdf` | Registered 全員 / Draft 本人・管理（**Draft は出力不可に変更**） | 認証 | 実装 |
+| PDF-01 | GET `/api/reports/{reportId}/pdf` | Registered 全員 / Draft 本人・管理 | **認証 + Draft は本人・管理** | 実装 |
 | LOOKUP-01 | GET `/api/lookups/work-types` | 認証済み | 認証 | 実装 |
 | LOOKUP-02 | GET `/api/lookups/control-box-types` | 認証済み | 認証 | 実装 |
-| AUDIT-01 | GET `/api/admin/audit-logs` | 管理のみ | **管理** | 501 |
+| AUDIT-01 | GET `/api/admin/audit-logs` | 管理のみ | **管理** | 501（後続フェーズ） |
+| USER-01 | POST `/api/admin/users/{userId}/deactivate` | 管理のみ | **管理** | 実装（204） |
+| USER-02 | POST `/api/admin/users/{userId}/activate` | 管理のみ | **管理** | 実装（204） |
 
 対象外（未作成）: KNOW-01〜03、KSRC-01〜03、PDF-02
 
@@ -88,11 +90,12 @@
 
 `GET /api/reports/{reportId}/pdf`
 
-- `Registered` の報告書だけを出力する（認証済み全員）。親の客先情報は出力時点の最新値
-- 応答 200: `application/pdf`。ファイル名は `R番号_機種名_客先名.pdf`。版（`v1`、`v2` …）と出力日時（JST）を印字する
+- `Registered` は認証済み全員、`Draft` は報告書の作成者と管理者に出力する。`Voided` は出力しない。親の客先情報は出力時点の最新値
+- `Draft` には全ページに `DRAFT` の透かしを入れ、番号は「未登録」、版は「下書き」と印字する。未入力の項目は空欄。ファイル名は `DRAFT_内部ID短縮値.pdf`（`reportId` の先頭 8 桁）
+- 応答 200: `application/pdf`。`Registered` のファイル名は `R番号_機種名_客先名.pdf`。版（`v1`、`v2` …）と出力日時（JST）を印字する
 - 社内メモ（`privateMemo`）と無効化理由は印字しない
-- 404 未存在・論理削除 / 409 `invalid-state`（Draft・Voided）
-- 出力のたびに監査ログ（`PdfExport`）を記録する
+- 403 他人の下書き / 404 未存在・論理削除 / 409 `invalid-state`（Voided）
+- 出力に成功するたびに監査ログ（`PdfExport`）を記録する。失敗はアプリケーションログに残す
 
 ## DRAFT-01（下書き一覧）
 
@@ -134,6 +137,23 @@
 - 400 未知・編集禁止の項目 / 403 作成者・管理者以外 / 404 未存在・論理削除 / 409 `invalid-state`（Draft）、`concurrency-conflict` / 422 入力・業務検証、`expectedRowVersion` の欠損
 - 値が変わらない要求は 200 を返し、`rowVersion` と監査ログは変化しない
 - 子報告書の `reportVersion` は変えない。以後の PDF は訂正後の客先情報で出力する
+
+## USER-01（利用者の無効化、管理者のみ）
+
+`POST /api/admin/users/{userId}/deactivate`（本文なし）
+
+- 対象の `IsActive` を 0 にする。以後、その利用者の要求はすべて 403 になる。`userId` は Entra ID のオブジェクト ID
+- 応答 204。監査ログ（`User` / `Deactivate`）を同じトランザクションで記録する
+- 401 未認証 / 403 管理者以外 / 404 一度もアクセスしていない利用者 / 409 `invalid-state`（自分自身、無効化済み）
+- 利用者一覧の API はない
+
+## USER-02（無効化した利用者を有効に戻す、管理者のみ）
+
+`POST /api/admin/users/{userId}/activate`（本文なし）
+
+- 対象の `IsActive` を 1 に戻す。以後、その利用者は再びアクセスできる
+- 応答 204。監査ログ（`User` / `Activate`）を同じトランザクションで記録する
+- 401 未認証 / 403 管理者以外 / 404 一度もアクセスしていない利用者 / 409 `invalid-state`（既に有効）
 
 ## 作業区分
 

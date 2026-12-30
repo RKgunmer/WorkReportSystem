@@ -18,7 +18,7 @@ namespace WorkReportSystem.Application.Services;
 public class ReportService(
     IAppDbContext db, ICurrentUser currentUser, TimeProvider clock, OtherWorkTypeRule otherRule) : IReportService
 {
-    // REPORT-01: Registered の親には誰でも追加できる。Draft の親は作成者＋管理者のみ（暫定）。
+    // REPORT-01: Registered の親には誰でも追加できる。Draft の親は作成者＋管理者のみ。
     public async Task<ReportDetailModel> CreateDraftAsync(Guid caseId, ReportInput input, CancellationToken ct)
     {
         input = ReportDraftValidator.NormalizeAndValidate(input);

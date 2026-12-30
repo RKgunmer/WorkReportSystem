@@ -10,9 +10,6 @@ public class PdfOptions
     /// </summary>
     public string? License { get; set; }
 
-    /// <summary>
-    /// サーバーにインストールされている日本語フォントの名前。名前は OS の表示言語で変わる
-    /// （日本語版 Windows は「BIZ UDPゴシック」、英語版は「BIZ UDPGothic」）。
-    /// </summary>
-    public string FontFamily { get; set; } = "BIZ UDPゴシック";
+    /// <summary>帳票に印字する拠点の電話番号。リポジトリには置かず、環境の設定で渡す。未設定なら欄ごと印字しない。</summary>
+    public string? CompanyPhone { get; set; }
 }

@@ -50,6 +50,15 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         return rows.SingleOrDefault();
     }
 
+    public async Task<User?> LockUserAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        EnsureInTransaction();
+        var rows = await Users.FromSqlInterpolated(
+            $"SELECT * FROM dbo.Users WITH (UPDLOCK, ROWLOCK, HOLDLOCK) WHERE UserId = {userId}")
+            .ToListAsync(cancellationToken);
+        return rows.SingleOrDefault();
+    }
+
     public async Task<int> NextSequenceNumberAsync(string sequenceKey, CancellationToken cancellationToken = default)
     {
         EnsureInTransaction();
